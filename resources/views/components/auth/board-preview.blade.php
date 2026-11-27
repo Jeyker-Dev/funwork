@@ -70,7 +70,7 @@
                 area="Design"
                 area-classes="border-brand/25 bg-brand-tint text-brand-deep dark:text-accent-content"
                 title="Review the login redesign"
-                initials="FW"
+                initials="KS"
                 avatar-classes="bg-brand text-brand-ink"
             >
                 <x-slot:meta><flux:icon.check-circle variant="micro" class="size-4 shrink-0 text-accent-content" /></x-slot:meta>

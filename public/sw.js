@@ -9,7 +9,7 @@ self.addEventListener('push', (event) => {
         }
     }
 
-    const title = payload.title || 'FunWork Daily Digest';
+    const title = payload.title || 'Keystone Daily Digest';
     const options = {
         body: payload.body || '',
         icon: payload.icon || '/apple-touch-icon.png',

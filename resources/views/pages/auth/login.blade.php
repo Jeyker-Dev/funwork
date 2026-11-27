@@ -1,5 +1,5 @@
 <x-layouts::auth :title="__('Log in')">
-    <x-auth-header :title="__('Pick up where you left off.')" :description="__('Log in to your FunWork workspace.')"/>
+    <x-auth-header :title="__('Pick up where you left off.')" :description="__('Log in to your Keystone workspace. Every project, every agent, one context.')"/>
 
     <x-auth-session-status :status="session('status')"/>
 

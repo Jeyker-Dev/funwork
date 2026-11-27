@@ -14,8 +14,8 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('list_projects')]
-#[Description('List the authenticated user\'s FunWork projects and their configured areas.')]
-class ListProjectsTool extends FunWorkTool
+#[Description('List the authenticated user\'s Keystone projects and their configured areas.')]
+class ListProjectsTool extends KeystoneTool
 {
     protected string $authorizationMessage = 'You are not authorized to list projects.';
 

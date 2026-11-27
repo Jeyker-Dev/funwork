@@ -15,8 +15,8 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('read_notebook')]
-#[Description('Read a FunWork notebook exported as Markdown (by notebook_id, or by project_id and name).')]
-class ReadNotebookTool extends FunWorkTool
+#[Description('Read a Keystone notebook exported as Markdown (by notebook_id, or by project_id and name).')]
+class ReadNotebookTool extends KeystoneTool
 {
     protected string $authorizationMessage = 'You are not authorized to view this notebook.';
 

@@ -369,7 +369,7 @@ test('S11: empty notebooks page shows both choices, links to project settings re
     $settingsRepositoriesUrl = route('project.settings', $project).'#repositories';
 
     $component->assertSee('No notebooks yet')
-        ->assertSee('Write in FunWork')
+        ->assertSee('Write in Keystone')
         ->assertSee('Create a notebook and start writing pages.')
         ->assertSee('New notebook')
         ->assertSee('Connect a repository')
@@ -399,7 +399,7 @@ test('S11: notebooks page hides the onboarding empty state once a notebook exist
 
     Livewire::test('pages::projects.notebooks.index', ['project' => $project])
         ->assertSee('Architecture')
-        ->assertDontSee('Write in FunWork')
+        ->assertDontSee('Write in Keystone')
         ->assertDontSee('Connect a repository')
         ->assertDontSee('How repository sync works')
         ->assertSeeLivewire('projects.notebooks.show-notebooks');

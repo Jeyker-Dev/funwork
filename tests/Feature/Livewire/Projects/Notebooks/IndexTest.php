@@ -15,7 +15,7 @@ test('index component mounts successfully and shows empty state', function () {
 
     $component->assertSee('Notebooks')
         ->assertSee('No notebooks yet')
-        ->assertSee('Write in FunWork')
+        ->assertSee('Write in Keystone')
         ->assertSee('Connect a repository')
         ->assertSee('How repository sync works')
         ->assertDontSee('No Notebooks,')

@@ -85,7 +85,7 @@ it('formats a minimal Web Push payload with counts only and notification index u
     $notification = new DailyDigestNotification($digest);
     $payload = $notification->toWebPush($user, $notification)->toArray();
 
-    expect($payload['title'])->toBe('FunWork Daily Digest')
+    expect($payload['title'])->toBe('Keystone Daily Digest')
         ->and($payload['body'])->toBe('You have 1 task due today.')
         ->and($payload['body'])->not->toContain('Confidential Task Title')
         ->and($payload['body'])->not->toContain('Secret Project')
@@ -323,7 +323,7 @@ it('formats mail message with summary, sections, deep links, and notifications b
     $mail = (new DailyDigestNotification($digest))->toMail($user);
     $html = (string) $mail->render();
 
-    expect($mail->subject)->toBe('FunWork Daily Digest for 2026-11-17')
+    expect($mail->subject)->toBe('Keystone Daily Digest for 2026-11-17')
         ->and($mail->actionUrl)->toBe(route('notifications.index'))
         ->and($html)->toContain('You have 1 overdue task, 1 task due today, 1 upcoming task and 1 inbox item.')
         ->and($html)->toContain('[Backend] Fix overdue sync')

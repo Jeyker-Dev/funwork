@@ -2,19 +2,19 @@
 
 use App\Actions\Auth\CreateApiTokenAction;
 use App\Enums\DecisionStatus;
-use App\Mcp\Servers\FunWorkServer;
+use App\Mcp\Servers\KeystoneServer;
 use App\Mcp\Tools\ListDecisionsTool;
 use App\Mcp\Tools\LogDecisionTool;
 use App\Models\Decision;
 use App\Models\Project;
 use App\Models\User;
 
-test('FunWorkServer registers list_decisions and log_decision', function () {
+test('KeystoneServer registers list_decisions and log_decision', function () {
     $user = User::factory()->create();
     $created = app(CreateApiTokenAction::class)($user, 'ADR Client');
 
     $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/list',
@@ -36,7 +36,7 @@ test('log_decision creates decisions with sequential ADR numbers and returns dec
         'consequences' => 'Requires managing migrations.',
     ];
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(LogDecisionTool::class, $firstPayload)
         ->assertOk()
         ->assertName('log_decision')
@@ -49,7 +49,7 @@ test('log_decision creates decisions with sequential ADR numbers and returns dec
             'Requires managing migrations.',
         ]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(LogDecisionTool::class, [
             'project_id' => $project->id,
             'title' => 'Use Redis for cache',
@@ -84,7 +84,7 @@ test('log_decision defaults status to Proposed with null decided_at and sets tod
     $project = Project::factory()->create(['owner_id' => $user->id]);
     $today = now('UTC')->toDateString();
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(LogDecisionTool::class, [
             'project_id' => $project->id,
             'title' => 'Proposed default decision',
@@ -95,7 +95,7 @@ test('log_decision defaults status to Proposed with null decided_at and sets tod
         ->assertOk()
         ->assertSee('Proposed');
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(LogDecisionTool::class, [
             'project_id' => $project->id,
             'title' => 'Accepted decision without date',
@@ -108,7 +108,7 @@ test('log_decision defaults status to Proposed with null decided_at and sets tod
         ->assertSee('Accepted')
         ->assertSee($today);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(LogDecisionTool::class, [
             'project_id' => $project->id,
             'title' => 'Rejected decision without date',
@@ -137,7 +137,7 @@ test('log_decision rejects Superseded and invalid statuses', function (string $s
     $user = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $user->id]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(LogDecisionTool::class, [
             'project_id' => $project->id,
             'title' => 'Invalid status ADR',
@@ -168,7 +168,7 @@ test('log_decision rejects missing required fields', function (string $missingFi
 
     unset($payload[$missingField]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(LogDecisionTool::class, $payload)
         ->assertHasErrors();
 
@@ -186,7 +186,7 @@ test('log_decision rejects creating a decision in another user project', functio
     $intruder = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $owner->id]);
 
-    FunWorkServer::actingAs($intruder)
+    KeystoneServer::actingAs($intruder)
         ->tool(LogDecisionTool::class, [
             'project_id' => $project->id,
             'title' => 'Unauthorized ADR',
@@ -203,7 +203,7 @@ test('log_decision rejects unauthenticated requests', function () {
     $user = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $user->id]);
 
-    FunWorkServer::tool(LogDecisionTool::class, [
+    KeystoneServer::tool(LogDecisionTool::class, [
         'project_id' => $project->id,
         'title' => 'Unauthenticated ADR',
         'context' => 'Context',
@@ -249,7 +249,7 @@ test('list_decisions returns only the project decisions ordered by number and fi
     $created = app(CreateApiTokenAction::class)($user, 'ADR Reader');
 
     $allResponse = $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/call',
@@ -273,7 +273,7 @@ test('list_decisions returns only the project decisions ordered by number and fi
         ->and($decoded['decisions'][1]['decided_at'])->toBe('2026-11-12')
         ->and($payloadText)->not->toContain('Other Project ADR');
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(ListDecisionsTool::class, [
             'project_id' => $project->id,
             'status' => DecisionStatus::Accepted->value,
@@ -289,7 +289,7 @@ test('list_decisions rejects accessing another user project', function () {
     $intruder = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $owner->id]);
 
-    FunWorkServer::actingAs($intruder)
+    KeystoneServer::actingAs($intruder)
         ->tool(ListDecisionsTool::class, [
             'project_id' => $project->id,
         ])
@@ -300,7 +300,7 @@ test('list_decisions rejects unauthenticated requests', function () {
     $owner = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $owner->id]);
 
-    FunWorkServer::tool(ListDecisionsTool::class, [
+    KeystoneServer::tool(ListDecisionsTool::class, [
         'project_id' => $project->id,
     ])
         ->assertHasErrors(['Unauthenticated.']);

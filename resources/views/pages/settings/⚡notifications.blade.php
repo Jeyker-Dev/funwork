@@ -282,7 +282,7 @@ new #[Title('Notifications settings')] class extends Component
                             {{ __('Browser notifications') }}
                         </h2>
                         <p class="text-sm text-ink-muted mt-1">
-                            {{ __('Receive Web Push alerts in this browser even when FunWork is closed.') }}
+                            {{ __('Receive Web Push alerts in this browser even when Keystone is closed.') }}
                         </p>
                     </div>
 
@@ -365,7 +365,7 @@ new #[Title('Notifications settings')] class extends Component
                 </template>
 
                 <flux:text variant="subtle" class="text-xs">
-                    {{ __('On iOS, Web Push only works when FunWork is installed to the Home Screen.') }}
+                    {{ __('On iOS, Web Push only works when Keystone is installed to the Home Screen.') }}
                 </flux:text>
             </section>
         @endif

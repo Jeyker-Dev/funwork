@@ -43,7 +43,7 @@ class SyncNotebookToGoogleDocAction
             $docId = $notebook->google_doc_id;
 
             if (! $docId || ! $this->drive->replaceDocument($account, $docId, $markdown)) {
-                $docName = "{$notebook->name} — {$notebook->project->name} (FunWork)";
+                $docName = "{$notebook->name} — {$notebook->project->name} (Keystone)";
                 $docId = $this->drive->createDocument($account, $docName, $markdown);
             }
         } catch (GoogleAuthorizationException $e) {

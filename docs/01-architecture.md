@@ -40,8 +40,8 @@
 
 | Capa | Ubicación | Responsabilidad |
 |---|---|---|
-| Rutas | `routes/web.php`, `routes/settings.php`, `routes/ai.php`, `routes/webhooks.php` | Rutas full-page con `Route::livewire` bajo `auth`, endpoint MCP HTTP (`/mcp/funwork`) con `AuthenticateMcpWithApiToken` y webhooks públicos sin sesión (`/webhooks/github/...`). |
-| MCP | `app/Mcp/Servers`, `app/Mcp/Tools` | Servidor MCP (`FunWorkServer`) y herramientas para agentes externos (Antigravity): `list_projects`, `list_tasks`, `get_task`, `update_task_status`, `update_task_description`, `add_task`, `add_inbox_item`, `read_notebook`. |
+| Rutas | `routes/web.php`, `routes/settings.php`, `routes/ai.php`, `routes/webhooks.php` | Rutas full-page con `Route::livewire` bajo `auth`, endpoint MCP HTTP (`/mcp/keystone`, con alias temporal `/mcp/funwork`) con `AuthenticateMcpWithApiToken` y webhooks públicos sin sesión (`/webhooks/github/...`). |
+| MCP | `app/Mcp/Servers`, `app/Mcp/Tools` | Servidor MCP (`KeystoneServer`) y herramientas para agentes externos (Antigravity): `list_projects`, `list_tasks`, `get_task`, `update_task_status`, `update_task_description`, `add_task`, `add_inbox_item`, `read_notebook`. |
 | Páginas | `resources/views/pages/**/⚡*.blade.php` | Componentes SFC que orquestan cada vista. |
 | Componentes | `resources/views/components/projects/**` | UI reutilizable por módulo. |
 | Form Objects | `app/Livewire/Forms` | Validación y persistencia de formularios. |
@@ -68,8 +68,8 @@
 | `/projects/{project}/notebooks/{notebook}/pages/{page}/edit` | editor de páginas |
 | `/projects/{project}/files` | `pages::projects.files.index` |
 | `/projects/{project}/files/{projectFile}/preview` | `ProjectFilePreviewController` |
-| `POST /mcp/funwork` | `FunWorkServer` (autenticado con `Bearer` token vía `AuthenticateMcpWithApiToken`) |
+| `POST /mcp/keystone` (alias `/mcp/funwork`) | `KeystoneServer` (autenticado con `Bearer` token vía `AuthenticateMcpWithApiToken`) |
 
 ## Decisiones
 
-Las decisiones de arquitectura (ADRs) viven en el módulo **Decisions** de FunWork (barra lateral del proyecto → Decisions); los agentes las consultan con `list_decisions` y las registran con `log_decision` vía MCP. Los ADRs anteriores en Markdown quedaron archivados como solo lectura en [`archive/decisions/`](archive/decisions/).
+Las decisiones de arquitectura (ADRs) viven en el módulo **Decisions** de Keystone (barra lateral del proyecto → Decisions); los agentes las consultan con `list_decisions` y las registran con `log_decision` vía MCP. Los ADRs anteriores en Markdown quedaron archivados como solo lectura en [`archive/decisions/`](archive/decisions/).

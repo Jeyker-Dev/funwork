@@ -18,8 +18,8 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('list_decisions')]
 #[IsReadOnly]
-#[Description('List Architecture Decision Records (ADRs) in a FunWork project, optionally filtered by status.')]
-class ListDecisionsTool extends FunWorkTool
+#[Description('List Architecture Decision Records (ADRs) in a Keystone project, optionally filtered by status.')]
+class ListDecisionsTool extends KeystoneTool
 {
     protected string $authorizationMessage = 'You are not authorized to access this project.';
 

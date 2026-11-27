@@ -15,8 +15,8 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('log_decision')]
-#[Description('Record a new Architecture Decision Record (ADR) in a FunWork project.')]
-class LogDecisionTool extends FunWorkTool
+#[Description('Record a new Architecture Decision Record (ADR) in a Keystone project.')]
+class LogDecisionTool extends KeystoneTool
 {
     protected string $authorizationMessage = 'You are not authorized to create decisions in this project.';
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-27
+
+- Rebrand visual de nivel 1 a **Keystone** ("Every project, every agent, one context.") con paleta cobalto (`#2B59C3` en claro, `blue-400` en oscuro; `resources/css/app.css`, `DESIGN.md`, `resources/views/*`, `app/Data/Projects/HistoryEventData.php`, manteniendo intactos los colores semánticos de `TaskStatus` y `TaskPriority`).
+- Renombre visible a Keystone en vistas, correos/push (`DailyDigestNotification`, `public/sw.js`), exportaciones y sincronización de notebooks (`BuildNotebookExportAction`, `SyncNotebookToGoogleDocAction`), `.env.example` (`APP_NAME=Keystone`) y documentación (`AGENTS.md`, `docs/`).
+- Renombre del servidor MCP a `KeystoneServer` (`KeystoneTool`, `KickoffPrompt`, herramientas en `app/Mcp/Tools/*`) expuesto en `POST /mcp/keystone` (`mcp.keystone`), conservando `POST /mcp/funwork` (`mcp.funwork`) como alias temporal para configuraciones existentes.
+
 ## 2026-11-26
 
 - Sincronización automática de documentación desde repositorios GitHub (`RepositoryConnection`, `GitHubTokenDocsSource`, `GitHubRepositoryWebhookController`, `SyncRepositoryDocsJob`, `projects.repository-connections`, `pages::projects.notebooks.index`):

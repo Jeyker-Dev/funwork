@@ -1,10 +1,10 @@
 # Roadmap
 
-> Origen: auditoría y análisis del 2026-10-31. El backlog y el sprint actual se gestionan en la aplicación FunWork (proyecto "FunWork"), donde los agentes leen y crean tareas a través del servidor MCP de FunWork; este documento explica el porqué y el orden.
+> Origen: auditoría y análisis del 2026-10-31. El backlog y el sprint actual se gestionan en la aplicación Keystone (proyecto "Keystone"), donde los agentes leen y crean tareas a través del servidor MCP de Keystone; este documento explica el porqué y el orden.
 
 ## Principios
 
-- **Tareas y ADRs en FunWork, documentación viva en el repo.** El backlog, el sprint actual, el estado de las tareas y los ADRs viven en la base de datos de FunWork (proyecto "FunWork", módulo Decisions en la barra lateral → Decisions), y los agentes los consultan y registran mediante el servidor MCP (`list_decisions` / `log_decision` para ADRs). Visión, arquitectura y áreas quedan en `docs/`, versionados con el código. Ver [ADR-002 archivado](archive/decisions/ADR-002-funwork-as-workflow-hub.md) (`ADR-012` en FunWork).
+- **Tareas y ADRs en Keystone, documentación viva en el repo.** El backlog, el sprint actual, el estado de las tareas y los ADRs viven en la base de datos de Keystone (proyecto "Keystone", módulo Decisions en la barra lateral → Decisions), y los agentes los consultan y registran mediante el servidor MCP (`list_decisions` / `log_decision` para ADRs). Visión, arquitectura y áreas quedan en `docs/`, versionados con el código. Ver [ADR-002 archivado](archive/decisions/ADR-002-funwork-as-workflow-hub.md) (`ADR-012` en Keystone).
 - **Cada módulo produce datos estructurados y exportables a Markdown.** Ese export es el contexto para NotebookLM hoy y el dataset de los modelos por módulo en el futuro.
 - **Seguridad antes que features.** Las Policies son además la base del multiusuario futuro.
 
@@ -41,15 +41,15 @@ Avance en curso: Áreas por proyecto implementadas (gestión CRUD con modal Flux
 - **Áreas como dato:** completado — áreas configurables por proyecto (`frontend`, `backend`, `database`, `design` por defecto con colores de badges Flux), etiquetas en tareas y notebooks, modal de gestión para el dueño y filtro reactivo por área en el tablero.
 - **Importador de tareas:** completado — importador en lote pegando la salida de NotebookLM en formato `- [ ] [AREA] Título — criterio — depende de: X` con vista previa, validación de errores y advertencias, resolución de áreas, asignación al usuario actual y creación transaccional.
 - **Project pack:** exportar a Markdown los notebooks, las tareas y las decisiones del proyecto para subirlo a NotebookLM. Las páginas ya son JSON `{title, body}` en texto plano.
-- **Espejo de `docs/` (adelantado, sprint del 2026-11-04):** el repo sigue siendo la fuente de verdad; el despliegue mediante `git ship` (`scripts/deploy.sh`) ejecuta `funwork:sync-docs` en el VPS por SSH y copia `docs/` al notebook "Docs" del proyecto FunWork como único camino de deploy (la CI con `lint.yml` y `tests.yml` corre en `master` y PRs). Así el Project pack incluye los docs y NotebookLM se refresca con "Sync" en Google Docs.
+- **Espejo de `docs/` (adelantado, sprint del 2026-11-04):** el repo sigue siendo la fuente de verdad; el despliegue mediante `git ship` (`scripts/deploy.sh`) ejecuta `funwork:sync-docs` en el VPS por SSH y copia `docs/` al notebook "Docs" del proyecto Keystone como único camino de deploy (la CI con `lint.yml` y `tests.yml` corre en `master` y PRs). Así el Project pack incluye los docs y NotebookLM se refresca con "Sync" en Google Docs.
 
-## Fase 3 — FunWork como servidor MCP para Antigravity
+## Fase 3 — Keystone como servidor MCP para Antigravity
 
-Avance: **completada** — API tokens personales (SHA-256) en Settings → Integrations y servidor MCP (`FunWorkServer` con `laravel/mcp` en `POST /mcp/funwork`) implementados con las 11 herramientas (`list_projects`, `list_tasks`, `get_task`, `update_task_status`, `update_task_description`, `add_task`, `add_inbox_item`, `list_inbox_items`, `read_notebook`, `list_decisions`, `log_decision`).
+Avance: **completada** — API tokens personales (SHA-256) en Settings → Integrations y servidor MCP (`KeystoneServer` con `laravel/mcp` en `POST /mcp/keystone`, con alias `/mcp/funwork`) implementados con las 11 herramientas (`list_projects`, `list_tasks`, `get_task`, `update_task_status`, `update_task_description`, `add_task`, `add_inbox_item`, `list_inbox_items`, `read_notebook`, `list_decisions`, `log_decision`).
 
 - API tokens + servidor MCP (`laravel/mcp`): completado.
 - Herramientas MCP: `list_projects`, `list_tasks`, `get_task`, `update_task_status`, `update_task_description`, `add_task`, `add_inbox_item`, `list_inbox_items`, `read_notebook`, `list_decisions` y `log_decision`: completado.
-- Antigravity se configura en `~/.gemini/config/mcp_config.json`. Los agentes leen y crean tareas a través del servidor MCP de FunWork y actualizan su estado al terminarlas; `docs/tasks/*.md` ha sido retirado y el backlog/sprint vive en la aplicación.
+- Antigravity se configura en `~/.gemini/config/mcp_config.json`. Los agentes leen y crean tareas a través del servidor MCP de Keystone y actualizan su estado al terminarlas; `docs/tasks/*.md` ha sido retirado y el backlog/sprint vive en la aplicación.
 
 ## Fase 4 — Brain, notebooks y diseño
 

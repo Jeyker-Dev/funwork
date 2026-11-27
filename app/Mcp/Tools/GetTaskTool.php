@@ -14,8 +14,8 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('get_task')]
-#[Description('Get the full details of a single FunWork task by ID.')]
-class GetTaskTool extends FunWorkTool
+#[Description('Get the full details of a single Keystone task by ID.')]
+class GetTaskTool extends KeystoneTool
 {
     protected string $authorizationMessage = 'You are not authorized to view this task.';
 

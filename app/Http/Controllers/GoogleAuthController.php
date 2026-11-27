@@ -33,7 +33,7 @@ class GoogleAuthController extends Controller
         }
 
         if (! in_array(GoogleDriveClient::SCOPE, $googleUser->approvedScopes ?? [], true)) {
-            return $this->failed($request, __('FunWork needs access to the Google Drive files it creates. Allow it and try again.'));
+            return $this->failed($request, __('Keystone needs access to the Google Drive files it creates. Allow it and try again.'));
         }
 
         $account = GoogleAccount::firstOrNew(['user_id' => $request->user()->id]);

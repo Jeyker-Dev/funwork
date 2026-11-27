@@ -1,6 +1,6 @@
 @props([
     'sidebar' => false,
-    'name' => 'FunWork',
+    'name' => 'Keystone',
 ])
 
 @if($sidebar)

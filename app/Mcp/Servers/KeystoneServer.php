@@ -26,10 +26,10 @@ use Laravel\Mcp\Server\Attributes\Version;
 use Laravel\Mcp\Server\Prompt;
 use Laravel\Mcp\Server\Tool;
 
-#[Name('FunWork MCP Server')]
+#[Name('Keystone MCP Server')]
 #[Version('1.0.0')]
-#[Instructions('Interact with the authenticated user\'s FunWork projects, tasks, inbox items, notebooks, and decisions.')]
-class FunWorkServer extends Server
+#[Instructions('Interact with the authenticated user\'s Keystone projects, tasks, inbox items, notebooks, and decisions.')]
+class KeystoneServer extends Server
 {
     public int $defaultPaginationLength = 50;
 

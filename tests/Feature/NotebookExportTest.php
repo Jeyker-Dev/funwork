@@ -57,7 +57,7 @@ test('the export includes notebook pages in order and supports pages without tit
     $content = exportFor($owner, $project, $notebook);
 
     expect($content)
-        ->toStartWith("# Docs\n\nGenerado por FunWork el ")
+        ->toStartWith("# Docs\n\nGenerado por Keystone el ")
         ->toContain('Project documentation')
         ->toContain("## First page\n\nBody of first")
         ->toContain("## Second page\n\nBody of second")

@@ -114,7 +114,7 @@ it('sends only :free models for OpenRouter when allow_paid_models is false, prio
 
         return $request->url() === 'https://openrouter.ai/api/v1/chat/completions'
             && ! array_key_exists('model', $payload)
-            && $request->hasHeader('X-OpenRouter-Title', config('app.name', 'FunWork'))
+            && $request->hasHeader('X-OpenRouter-Title', config('app.name', 'Keystone'))
             && $models === [
                 'qwen/qwen3-coder:free',
                 'meta-llama/llama-3.3-70b-instruct:free',

@@ -15,7 +15,7 @@ test('integrations page renders the AI connections card at the top with callouts
         ->assertSee('AI connections')
         ->assertSee('What gets sent')
         ->assertSee('A ChatGPT Plus or Claude Pro subscription does not include API access. Create an API key in the provider\'s developer console.')
-        ->assertSee('Your computer (FunWork Companion)')
+        ->assertSee('Your computer (Keystone Companion)')
         ->assertSee('Coming soon')
         ->getContent();
 

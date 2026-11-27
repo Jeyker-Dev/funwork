@@ -4,7 +4,7 @@ use App\Actions\Auth\CreateApiTokenAction;
 use App\Actions\Projects\CreateDefaultAreasAction;
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
-use App\Mcp\Servers\FunWorkServer;
+use App\Mcp\Servers\KeystoneServer;
 use App\Mcp\Tools\AddInboxItemTool;
 use App\Mcp\Tools\AddTaskTool;
 use App\Mcp\Tools\GetTaskTool;
@@ -26,13 +26,13 @@ test('list_projects returns only the authenticated user non-archived projects', 
 
     Project::factory()->create([
         'owner_id' => $userA->id,
-        'name' => 'FunWork Active',
+        'name' => 'Keystone Active',
         'archived_at' => null,
     ]);
 
     Project::factory()->create([
         'owner_id' => $userA->id,
-        'name' => 'FunWork Archived',
+        'name' => 'Keystone Archived',
         'archived_at' => now(),
     ]);
 
@@ -41,11 +41,11 @@ test('list_projects returns only the authenticated user non-archived projects', 
         'name' => 'Other User Project',
     ]);
 
-    FunWorkServer::actingAs($userA)
+    KeystoneServer::actingAs($userA)
         ->tool(ListProjectsTool::class)
         ->assertOk()
-        ->assertSee('FunWork Active')
-        ->assertDontSee('FunWork Archived')
+        ->assertSee('Keystone Active')
+        ->assertDontSee('Keystone Archived')
         ->assertDontSee('Other User Project');
 });
 
@@ -53,12 +53,12 @@ test('list_projects includes each project configured areas', function () {
     $user = User::factory()->create();
     $project = Project::factory()->create([
         'owner_id' => $user->id,
-        'name' => 'FunWork Active',
+        'name' => 'Keystone Active',
         'archived_at' => null,
     ]);
     app(CreateDefaultAreasAction::class)($project);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(ListProjectsTool::class)
         ->assertOk()
         ->assertSee('backend');
@@ -70,13 +70,13 @@ test('list_projects includes archived projects of the authenticated user when re
 
     Project::factory()->create([
         'owner_id' => $userA->id,
-        'name' => 'FunWork Active',
+        'name' => 'Keystone Active',
         'archived_at' => null,
     ]);
 
     Project::factory()->create([
         'owner_id' => $userA->id,
-        'name' => 'FunWork Archived',
+        'name' => 'Keystone Archived',
         'archived_at' => now(),
     ]);
 
@@ -85,11 +85,11 @@ test('list_projects includes archived projects of the authenticated user when re
         'name' => 'Other User Project',
     ]);
 
-    FunWorkServer::actingAs($userA)
+    KeystoneServer::actingAs($userA)
         ->tool(ListProjectsTool::class, ['include_archived' => true])
         ->assertOk()
-        ->assertSee('FunWork Active')
-        ->assertSee('FunWork Archived')
+        ->assertSee('Keystone Active')
+        ->assertSee('Keystone Archived')
         ->assertDontSee('Other User Project');
 });
 
@@ -109,7 +109,7 @@ test('list_tasks filters tasks by status', function () {
         'status' => TaskStatus::Doing,
     ]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(ListTasksTool::class, [
             'project_id' => $project->id,
             'status' => 'Todo',
@@ -148,7 +148,7 @@ test('list_tasks filters tasks by area slug case-insensitively', function () {
         'area_id' => null,
     ]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(ListTasksTool::class, [
             'project_id' => $project->id,
             'area' => 'BACKEND',
@@ -180,7 +180,7 @@ test('list_tasks filters unassigned tasks when area is none', function () {
         'area_id' => null,
     ]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(ListTasksTool::class, [
             'project_id' => $project->id,
             'area' => ListTasksTool::NO_AREA_FILTER,
@@ -195,7 +195,7 @@ test('list_tasks returns an error when the area key is unknown', function () {
     $project = Project::factory()->create(['owner_id' => $user->id]);
     app(CreateDefaultAreasAction::class)($project);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(ListTasksTool::class, [
             'project_id' => $project->id,
             'area' => 'nonexistent',
@@ -209,7 +209,7 @@ test('list_tasks rejects access to a project owned by another user', function ()
 
     $project = Project::factory()->create(['owner_id' => $userA->id]);
 
-    FunWorkServer::actingAs($userB)
+    KeystoneServer::actingAs($userB)
         ->tool(ListTasksTool::class, [
             'project_id' => $project->id,
         ])
@@ -231,7 +231,7 @@ test('get_task returns the full task details for the project owner', function ()
         'area_id' => $backendArea->id,
     ]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(GetTaskTool::class, ['task_id' => $task->id])
         ->assertOk()
         ->assertSee('Implement MCP server')
@@ -246,7 +246,7 @@ test('get_task rejects viewing a task owned by another user', function () {
     $project = Project::factory()->create(['owner_id' => $userA->id]);
     $task = Task::factory()->create(['project_id' => $project->id]);
 
-    FunWorkServer::actingAs($userB)
+    KeystoneServer::actingAs($userB)
         ->tool(GetTaskTool::class, ['task_id' => $task->id])
         ->assertHasErrors(['You are not authorized to view this task.']);
 });
@@ -266,7 +266,7 @@ test('update_task_status transitions the task status for the project owner', fun
         'area_id' => $backendArea->id,
     ]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(UpdateTaskStatusTool::class, [
             'task_id' => $task->id,
             'status' => 'Doing',
@@ -289,7 +289,7 @@ test('update_task_status rejects an invalid task status', function () {
         'status' => TaskStatus::Todo,
     ]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(UpdateTaskStatusTool::class, [
             'task_id' => $task->id,
             'status' => 'invalid-status',
@@ -309,7 +309,7 @@ test('update_task_status rejects updating a task owned by another user', functio
         'status' => TaskStatus::Todo,
     ]);
 
-    FunWorkServer::actingAs($userB)
+    KeystoneServer::actingAs($userB)
         ->tool(UpdateTaskStatusTool::class, [
             'task_id' => $task->id,
             'status' => 'Done',
@@ -323,7 +323,7 @@ test('add_task persists the created task attributes', function () {
     $user = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $user->id]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(AddTaskTool::class, [
             'project_id' => $project->id,
             'title' => 'New MCP Task',
@@ -350,7 +350,7 @@ test('add_task resolves the area case-insensitively', function () {
     $project = Project::factory()->create(['owner_id' => $user->id]);
     app(CreateDefaultAreasAction::class)($project);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(AddTaskTool::class, [
             'project_id' => $project->id,
             'title' => 'Area MCP Task',
@@ -377,7 +377,7 @@ test('add_task calculates the next position within the target status', function 
         'position' => 3,
     ]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(AddTaskTool::class, [
             'project_id' => $project->id,
             'title' => 'Positioned MCP Task',
@@ -395,7 +395,7 @@ test('add_task assigns the authenticated user to the created task', function () 
     $user = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $user->id]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(AddTaskTool::class, [
             'project_id' => $project->id,
             'title' => 'Assigned MCP Task',
@@ -415,7 +415,7 @@ test('add_task returns an error and creates no task when the area key is unknown
     $project = Project::factory()->create(['owner_id' => $user->id]);
     app(CreateDefaultAreasAction::class)($project);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(AddTaskTool::class, [
             'project_id' => $project->id,
             'title' => 'Unknown Area Task',
@@ -433,7 +433,7 @@ test('add_task rejects creating a task in a project owned by another user', func
 
     $project = Project::factory()->create(['owner_id' => $userA->id]);
 
-    FunWorkServer::actingAs($userB)
+    KeystoneServer::actingAs($userB)
         ->tool(AddTaskTool::class, [
             'project_id' => $project->id,
             'title' => 'Unauthorized Task',
@@ -450,7 +450,7 @@ test('add_task rejects an unauthorized user even when the area key is unknown', 
 
     $project = Project::factory()->create(['owner_id' => $userA->id]);
 
-    FunWorkServer::actingAs($userB)
+    KeystoneServer::actingAs($userB)
         ->tool(AddTaskTool::class, [
             'project_id' => $project->id,
             'title' => 'Unauthorized Unknown Area Task',
@@ -466,7 +466,7 @@ test('add_inbox_item captures an inbox item for the project owner', function () 
     $user = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $user->id]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(AddInboxItemTool::class, [
             'project_id' => $project->id,
             'content' => 'Quick idea from Antigravity',
@@ -483,7 +483,7 @@ test('add_inbox_item rejects adding an inbox item to a project owned by another 
 
     $project = Project::factory()->create(['owner_id' => $userA->id]);
 
-    FunWorkServer::actingAs($userB)
+    KeystoneServer::actingAs($userB)
         ->tool(AddInboxItemTool::class, [
             'project_id' => $project->id,
             'content' => 'Intruder idea',
@@ -493,12 +493,12 @@ test('add_inbox_item rejects adding an inbox item to a project owned by another 
     expect(InboxItem::where('project_id', $project->id)->exists())->toBeFalse();
 });
 
-test('FunWorkServer registers list_inbox_items', function () {
+test('KeystoneServer registers list_inbox_items', function () {
     $user = User::factory()->create();
     $created = app(CreateApiTokenAction::class)($user, 'Inbox Client');
 
     $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/list',
@@ -535,7 +535,7 @@ test('list_inbox_items returns inbox items newest first and excludes soft-delete
     $token = app(CreateApiTokenAction::class)($user, 'Inbox Order Client')->plainTextToken;
 
     $httpResponse = $this->withHeader('Authorization', 'Bearer '.$token)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/call',
@@ -568,7 +568,7 @@ test('list_inbox_items scopes results to the requested project', function () {
         'content' => 'Other project note',
     ]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(ListInboxItemsTool::class, ['project_id' => $project->id])
         ->assertOk()
         ->assertName('list_inbox_items')
@@ -593,7 +593,7 @@ test('list_inbox_items scopes results to the authenticated user', function () {
         'content' => 'Other user note',
     ]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(ListInboxItemsTool::class, ['project_id' => $project->id])
         ->assertOk()
         ->assertSee('Owner inbox note')
@@ -611,7 +611,7 @@ test('list_inbox_items rejects listing inbox items of a project owned by another
         'content' => 'Private note',
     ]);
 
-    FunWorkServer::actingAs($userB)
+    KeystoneServer::actingAs($userB)
         ->tool(ListInboxItemsTool::class, [
             'project_id' => $project->id,
         ])
@@ -621,7 +621,7 @@ test('list_inbox_items rejects listing inbox items of a project owned by another
 test('list_inbox_items returns Project not found for an unknown project id', function () {
     $user = User::factory()->create();
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(ListInboxItemsTool::class, [
             'project_id' => 999999,
         ])
@@ -645,18 +645,18 @@ test('read_notebook returns exported Markdown by project and name for the owner'
         'order' => 1,
         'content' => [
             'title' => 'docs/00-vision.md',
-            'body' => 'FunWork is a context hub.',
+            'body' => 'Keystone is a context hub.',
         ],
     ]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(ReadNotebookTool::class, [
             'project_id' => $project->id,
             'name' => 'Docs',
         ])
         ->assertOk()
         ->assertSee('docs/00-vision.md')
-        ->assertSee('FunWork is a context hub.');
+        ->assertSee('Keystone is a context hub.');
 });
 
 test('read_notebook rejects reading a notebook owned by another user', function () {
@@ -669,7 +669,7 @@ test('read_notebook rejects reading a notebook owned by another user', function 
         'created_by' => $userA->id,
     ]);
 
-    FunWorkServer::actingAs($userB)
+    KeystoneServer::actingAs($userB)
         ->tool(ReadNotebookTool::class, [
             'notebook_id' => $notebook->id,
         ])

@@ -87,7 +87,7 @@ class DailyDigestNotification extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         $mail = (new MailMessage)
-            ->subject('FunWork Daily Digest for '.$this->date)
+            ->subject('Keystone Daily Digest for '.$this->date)
             ->greeting('Daily Digest for '.$this->date)
             ->line($this->summary);
 
@@ -111,7 +111,7 @@ class DailyDigestNotification extends Notification
     public function toWebPush(object $notifiable, Notification $notification): WebPushMessage
     {
         return (new WebPushMessage)
-            ->title('FunWork Daily Digest')
+            ->title('Keystone Daily Digest')
             ->body($this->summary)
             ->icon('/apple-touch-icon.png')
             ->data(['url' => route('notifications.index')]);

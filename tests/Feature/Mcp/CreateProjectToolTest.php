@@ -4,19 +4,19 @@ use App\Actions\Auth\CreateApiTokenAction;
 use App\Data\Projects\ProjectData;
 use App\Enums\ProjectStatus;
 use App\Enums\ProjectType;
-use App\Mcp\Servers\FunWorkServer;
+use App\Mcp\Servers\KeystoneServer;
 use App\Mcp\Tools\CreateProjectTool;
 use App\Models\Project;
 use App\Models\User;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Livewire;
 
-test('FunWorkServer registers create_project', function () {
+test('KeystoneServer registers create_project', function () {
     $user = User::factory()->create();
     $created = app(CreateApiTokenAction::class)($user, 'Project Creator');
 
     $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/list',
@@ -30,7 +30,7 @@ test('create_project creates a project with default areas for the authenticated 
     $created = app(CreateApiTokenAction::class)($user, 'Project Creator');
 
     $response = $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/call',
@@ -65,7 +65,7 @@ test('create_project creates a project with default areas for the authenticated 
 test('create_project via MCP and via the web form produce the same areas and defaults', function () {
     $user = User::factory()->create();
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(CreateProjectTool::class, [
             'name' => 'MCP Default Project',
             'description' => 'Shared defaults check',
@@ -96,7 +96,7 @@ test('create_project via MCP and via the web form produce the same areas and def
 });
 
 test('create_project rejects unauthenticated requests', function () {
-    FunWorkServer::tool(CreateProjectTool::class, [
+    KeystoneServer::tool(CreateProjectTool::class, [
         'name' => 'Unauthenticated Project',
     ])
         ->assertHasErrors(['Unauthenticated.']);
@@ -109,7 +109,7 @@ test('create_project returns authorization error when policy denies creating pro
 
     Gate::before(fn (): bool => false);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(CreateProjectTool::class, [
             'name' => 'Denied Project',
         ])
@@ -121,7 +121,7 @@ test('create_project returns authorization error when policy denies creating pro
 test('create_project returns validation errors for missing or invalid fields', function (array $arguments) {
     $user = User::factory()->create();
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(CreateProjectTool::class, $arguments)
         ->assertHasErrors();
 

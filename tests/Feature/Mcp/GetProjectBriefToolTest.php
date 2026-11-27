@@ -3,7 +3,7 @@
 use App\Actions\Auth\CreateApiTokenAction;
 use App\Actions\Projects\BuildProjectContextAction;
 use App\Enums\TaskStatus;
-use App\Mcp\Servers\FunWorkServer;
+use App\Mcp\Servers\KeystoneServer;
 use App\Mcp\Tools\GetProjectBriefTool;
 use App\Models\Area;
 use App\Models\Decision;
@@ -13,12 +13,12 @@ use App\Models\Task;
 use App\Models\User;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
-test('FunWorkServer registers get_project_brief as a read-only tool', function () {
+test('KeystoneServer registers get_project_brief as a read-only tool', function () {
     $user = User::factory()->create();
     $created = app(CreateApiTokenAction::class)($user, 'Brief Client');
 
     $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/list',
@@ -65,7 +65,7 @@ test('get_project_brief returns the same Markdown brief as BuildProjectContextAc
     $created = app(CreateApiTokenAction::class)($owner, 'Brief Reader');
 
     $response = $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/call',
@@ -80,7 +80,7 @@ test('get_project_brief returns the same Markdown brief as BuildProjectContextAc
 
     expect($response->json('result.content.0.text'))->toBe($expectedMarkdown);
 
-    FunWorkServer::actingAs($owner)
+    KeystoneServer::actingAs($owner)
         ->tool(GetProjectBriefTool::class, [
             'project_id' => $project->id,
         ])
@@ -94,7 +94,7 @@ test('get_project_brief rejects accessing another user project', function () {
     $intruder = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $owner->id]);
 
-    FunWorkServer::actingAs($intruder)
+    KeystoneServer::actingAs($intruder)
         ->tool(GetProjectBriefTool::class, [
             'project_id' => $project->id,
         ])
@@ -104,7 +104,7 @@ test('get_project_brief rejects accessing another user project', function () {
 test('get_project_brief returns validation error when project_id is missing', function () {
     $user = User::factory()->create();
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(GetProjectBriefTool::class, [])
         ->assertHasErrors();
 });
@@ -113,7 +113,7 @@ test('get_project_brief rejects unauthenticated requests', function () {
     $owner = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $owner->id]);
 
-    FunWorkServer::tool(GetProjectBriefTool::class, [
+    KeystoneServer::tool(GetProjectBriefTool::class, [
         'project_id' => $project->id,
     ])
         ->assertHasErrors(['Unauthenticated.']);
@@ -122,7 +122,7 @@ test('get_project_brief rejects unauthenticated requests', function () {
 test('get_project_brief returns Project not found for unknown project_id', function () {
     $user = User::factory()->create();
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(GetProjectBriefTool::class, [
             'project_id' => 999999,
         ])

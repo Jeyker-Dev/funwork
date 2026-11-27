@@ -203,7 +203,7 @@ test('asserts empty state rendering when the project has zero notebooks on index
 
     Livewire::test('pages::projects.notebooks.index', ['project' => $project])
         ->assertSee('No notebooks yet')
-        ->assertSee('Write in FunWork')
+        ->assertSee('Write in Keystone')
         ->assertSee('Connect a repository')
         ->assertDontSee('No Notebooks,')
         ->assertDontSee('Yet.');

@@ -17,8 +17,8 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('add_tasks')]
-#[Description('Create multiple tasks in a FunWork project in a single all-or-nothing transaction, assigning them to the authenticated user.')]
-class AddTasksTool extends FunWorkTool
+#[Description('Create multiple tasks in a Keystone project in a single all-or-nothing transaction, assigning them to the authenticated user.')]
+class AddTasksTool extends KeystoneTool
 {
     protected string $authorizationMessage = 'You are not authorized to create tasks in this project.';
 

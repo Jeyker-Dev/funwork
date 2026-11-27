@@ -24,7 +24,7 @@ new class extends Component
 
 <div>
     <flux:header class="bg-surface-low px-4 lg:px-8 py-3 flex items-center justify-between gap-2 sm:gap-4">
-        <x-app-logo name="FunWork" class="shrink-0 max-md:min-h-11"/>
+        <x-app-logo name="Keystone" class="shrink-0 max-md:min-h-11"/>
 
         <livewire:utilities.search-input
             :key="'projects-search-desktop'"

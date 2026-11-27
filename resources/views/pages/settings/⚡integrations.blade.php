@@ -105,10 +105,10 @@ new #[Title('Integrations settings')] class extends Component
 
     <x-pages::settings.layout>
         @php
-            $mcpUrl = rtrim((string) config('app.url'), '/').'/mcp/funwork';
+            $mcpUrl = rtrim((string) config('app.url'), '/').'/mcp/keystone';
             $mcpClientConfig = json_encode([
                 'mcpServers' => [
-                    'funwork' => [
+                    'keystone' => [
                         'type' => 'http',
                         'url' => $mcpUrl,
                         'headers' => [
@@ -136,7 +136,7 @@ new #[Title('Integrations settings')] class extends Component
                         {{ __('Connect your AI agent') }}
                     </h2>
                     <p class="text-sm text-ink-muted mt-1">
-                        {{ __('Let Claude, Antigravity or any MCP client read and update your FunWork projects.') }}
+                        {{ __('Let Claude, Antigravity or any MCP client read and update your Keystone projects.') }}
                     </p>
                 </div>
 
@@ -341,7 +341,7 @@ new #[Title('Integrations settings')] class extends Component
                             <div>
                                 <flux:heading size="lg">{{ __('Disconnect Google account') }}</flux:heading>
                                 <flux:text class="mt-2">
-                                    {{ __('FunWork will lose access to the Google Docs it created. The Docs stay in your Drive, but they will not be synced until you connect Google again.') }}
+                                    {{ __('Keystone will lose access to the Google Docs it created. The Docs stay in your Drive, but they will not be synced until you connect Google again.') }}
                                 </flux:text>
                             </div>
 
@@ -388,7 +388,7 @@ new #[Title('Integrations settings')] class extends Component
                 <div>
                     <flux:heading size="lg">{{ __('Revoke API token') }}</flux:heading>
                     <flux:text class="mt-2">
-                        {{ __('Any agent using this token will immediately lose access to FunWork.') }}
+                        {{ __('Any agent using this token will immediately lose access to Keystone.') }}
                     </flux:text>
                 </div>
 

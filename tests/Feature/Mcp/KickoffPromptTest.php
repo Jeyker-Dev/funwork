@@ -2,15 +2,15 @@
 
 use App\Actions\Auth\CreateApiTokenAction;
 use App\Mcp\Prompts\KickoffPrompt;
-use App\Mcp\Servers\FunWorkServer;
+use App\Mcp\Servers\KeystoneServer;
 use App\Models\User;
 
-test('FunWorkServer lists kickoff prompt with an optional idea argument', function () {
+test('KeystoneServer lists kickoff prompt with an optional idea argument', function () {
     $user = User::factory()->create();
     $created = app(CreateApiTokenAction::class)($user, 'Prompt Client');
 
     $response = $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'prompts/list',
@@ -30,7 +30,7 @@ test('FunWorkServer lists kickoff prompt with an optional idea argument', functi
 test('kickoff prompt guides discovery, planning, confirmation before writing, and final brief summary', function () {
     $user = User::factory()->create();
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->prompt(KickoffPrompt::class, [
             'idea' => 'A personal habit tracker with weekly reviews.',
         ])
@@ -58,7 +58,7 @@ test('kickoff prompt guides discovery, planning, confirmation before writing, an
 test('kickoff prompt works without the optional idea argument', function () {
     $user = User::factory()->create();
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->prompt(KickoffPrompt::class)
         ->assertOk()
         ->assertName('kickoff')

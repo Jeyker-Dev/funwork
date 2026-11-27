@@ -809,7 +809,7 @@ new class extends Component
         <div>
             <flux:heading size="lg">{{ __('Remove repository connection?') }}</flux:heading>
             <flux:text class="mt-2">
-                {{ __('FunWork will stop syncing :repository. Your existing notebook and its pages will be kept.', ['repository' => $removingConnection?->repository ?? __('this repository')]) }}
+                {{ __('Keystone will stop syncing :repository. Your existing notebook and its pages will be kept.', ['repository' => $removingConnection?->repository ?? __('this repository')]) }}
             </flux:text>
         </div>
 
