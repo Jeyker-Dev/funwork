@@ -1,0 +1,647 @@
+<?php
+
+use App\Actions\AiConversations\DeleteAiConversationAction;
+use App\Actions\AiConversations\RenameAiConversationAction;
+use App\Actions\AiConversations\RetryAiReplyAction;
+use App\Actions\AiConversations\SendAiMessageAction;
+use App\Actions\AiConversations\StartAiConversationAction;
+use App\Enums\AiMessageRole;
+use App\Exceptions\BusinessRuleException;
+use App\Models\AiConversation;
+use App\Models\AiMessage;
+use App\Models\Project;
+use Flux\Flux;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
+use Livewire\Attributes\Title;
+use Livewire\Component;
+
+new #[Layout('layouts.app')]
+#[Title('Ask')]
+class extends Component
+{
+    private const array EXAMPLE_QUESTIONS = [
+        'What tasks are open or blocked right now?',
+        'Summarize the accepted architecture decisions.',
+        'What should we focus on next based on recent notes?',
+    ];
+
+    #[Locked]
+    public int $projectId;
+
+    #[Locked]
+    public ?int $conversationId = null;
+
+    #[Locked]
+    public ?int $renamingConversationId = null;
+
+    #[Locked]
+    public ?int $deletingConversationId = null;
+
+    public string $draft = '';
+
+    public string $renameTitle = '';
+
+    public function mount(Project $project, ?AiConversation $conversation = null): void
+    {
+        $this->authorize('view', $project);
+        $this->projectId = $project->id;
+
+        if ($conversation instanceof AiConversation) {
+            if ($conversation->project_id !== $project->id) {
+                abort(404);
+            }
+
+            $this->authorize('view', $conversation);
+            $this->conversationId = $conversation->id;
+        }
+    }
+
+    #[Computed]
+    public function project(): Project
+    {
+        return Project::query()->findOrFail($this->projectId);
+    }
+
+    #[Computed]
+    public function hasAiConnection(): bool
+    {
+        return Auth::user()->aiConnections()->exists();
+    }
+
+    /**
+     * @return Collection<int, AiConversation>
+     */
+    #[Computed]
+    public function conversations(): Collection
+    {
+        return AiConversation::query()
+            ->where('user_id', Auth::id())
+            ->where('project_id', $this->projectId)
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->get(['id', 'user_id', 'project_id', 'title', 'updated_at']);
+    }
+
+    #[Computed]
+    public function activeConversation(): ?AiConversation
+    {
+        if ($this->conversationId === null) {
+            return null;
+        }
+
+        $conversation = AiConversation::query()
+            ->where('user_id', Auth::id())
+            ->where('project_id', $this->projectId)
+            ->find($this->conversationId, ['id', 'user_id', 'project_id', 'title', 'updated_at']);
+
+        return $conversation;
+    }
+
+    /**
+     * @return Collection<int, AiMessage>
+     */
+    #[Computed]
+    public function messages(): Collection
+    {
+        $conversation = $this->activeConversation;
+
+        if (! $conversation instanceof AiConversation) {
+            return new Collection;
+        }
+
+        return $conversation->messages()->get(['id', 'ai_conversation_id', 'role', 'content', 'model', 'status', 'error', 'created_at']);
+    }
+
+    #[Computed]
+    public function hasPendingReply(): bool
+    {
+        return $this->messages->contains(
+            fn (AiMessage $message): bool => $message->role === AiMessageRole::Assistant && $message->status->isPending()
+        );
+    }
+
+    #[Computed]
+    public function latestFailedAssistantMessageId(): ?int
+    {
+        /** @var AiMessage|null $latestAssistant */
+        $latestAssistant = $this->messages
+            ->where('role', AiMessageRole::Assistant)
+            ->last();
+
+        if (! $latestAssistant instanceof AiMessage || ! $latestAssistant->status->isFailed()) {
+            return null;
+        }
+
+        return $latestAssistant->id;
+    }
+
+    /**
+     * @return list<string>
+     */
+    #[Computed]
+    public function exampleQuestions(): array
+    {
+        return self::EXAMPLE_QUESTIONS;
+    }
+
+    public function selectConversation(int $conversationId): void
+    {
+        $conversation = $this->findConversationForProjectOrFail($conversationId);
+        $this->authorize('view', $conversation);
+
+        $this->conversationId = $conversation->id;
+        $this->renamingConversationId = null;
+        $this->renameTitle = '';
+        $this->resetErrorBag();
+        $this->clearComputedCaches();
+
+        Flux::modal('ask-history-drawer')->close();
+        $this->syncBrowserUrl($conversation);
+    }
+
+    public function newChat(): void
+    {
+        $this->authorize('view', $this->project);
+
+        $this->conversationId = null;
+        $this->renamingConversationId = null;
+        $this->renameTitle = '';
+        $this->resetErrorBag();
+        $this->clearComputedCaches();
+
+        Flux::modal('ask-history-drawer')->close();
+        $this->syncBrowserUrl(null);
+    }
+
+    public function askExample(
+        string $question,
+        StartAiConversationAction $startConversation,
+        SendAiMessageAction $sendMessage,
+    ): void {
+        $this->draft = $question;
+        $this->sendMessage($startConversation, $sendMessage);
+    }
+
+    public function sendMessage(
+        StartAiConversationAction $startConversation,
+        SendAiMessageAction $sendMessage,
+    ): void {
+        $this->resetErrorBag('draft');
+        $project = $this->project;
+        $this->authorize('view', $project);
+
+        $content = $this->draft;
+
+        try {
+            if ($this->conversationId === null) {
+                $conversation = DB::transaction(function () use ($startConversation, $sendMessage, $project, $content): AiConversation {
+                    $started = $startConversation(Auth::user(), $project);
+                    $sendMessage($started, Auth::user(), $content);
+
+                    return $started;
+                });
+
+                $this->conversationId = $conversation->id;
+                $this->draft = '';
+                $this->clearComputedCaches();
+                $this->syncBrowserUrl($conversation);
+
+                return;
+            }
+
+            $conversation = $this->findConversationForProjectOrFail($this->conversationId);
+            $sendMessage($conversation, Auth::user(), $content);
+            $this->draft = '';
+            $this->clearComputedCaches();
+        } catch (BusinessRuleException $exception) {
+            $this->addError('draft', $exception->getMessage());
+        }
+    }
+
+    public function retryReply(int $messageId, RetryAiReplyAction $retryReply): void
+    {
+        $this->resetErrorBag('draft');
+
+        $message = AiMessage::query()->with('conversation')->findOrFail($messageId);
+
+        if ($message->conversation->project_id !== $this->projectId) {
+            abort(404);
+        }
+
+        try {
+            $retryReply($message, Auth::user());
+            $this->clearComputedCaches();
+        } catch (BusinessRuleException $exception) {
+            $this->addError('draft', $exception->getMessage());
+        }
+    }
+
+    public function startRename(int $conversationId): void
+    {
+        $conversation = $this->findConversationForProjectOrFail($conversationId);
+        $this->authorize('update', $conversation);
+
+        $this->renamingConversationId = $conversation->id;
+        $this->renameTitle = (string) ($conversation->title ?? '');
+        $this->resetErrorBag('renameTitle');
+    }
+
+    public function cancelRename(): void
+    {
+        $this->renamingConversationId = null;
+        $this->renameTitle = '';
+        $this->resetErrorBag('renameTitle');
+    }
+
+    public function saveRename(RenameAiConversationAction $renameConversation): void
+    {
+        if ($this->renamingConversationId === null) {
+            return;
+        }
+
+        $conversation = $this->findConversationForProjectOrFail($this->renamingConversationId);
+
+        try {
+            $renameConversation($conversation, Auth::user(), $this->renameTitle);
+            $this->cancelRename();
+            $this->clearComputedCaches();
+        } catch (BusinessRuleException $exception) {
+            $this->addError('renameTitle', $exception->getMessage());
+        }
+    }
+
+    public function confirmDelete(int $conversationId): void
+    {
+        $conversation = $this->findConversationForProjectOrFail($conversationId);
+        $this->authorize('delete', $conversation);
+
+        $this->deletingConversationId = $conversation->id;
+        Flux::modal('confirm-delete-ai-conversation')->show();
+    }
+
+    public function deleteConversation(DeleteAiConversationAction $deleteConversation): void
+    {
+        if ($this->deletingConversationId === null) {
+            return;
+        }
+
+        $conversation = $this->findConversationForProjectOrFail($this->deletingConversationId);
+        $deletedActive = $this->conversationId === $conversation->id;
+
+        $deleteConversation($conversation, Auth::user());
+
+        if ($deletedActive) {
+            $this->conversationId = null;
+            $this->syncBrowserUrl(null);
+        }
+
+        if ($this->renamingConversationId === $conversation->id) {
+            $this->cancelRename();
+        }
+
+        $this->deletingConversationId = null;
+        $this->clearComputedCaches();
+
+        Flux::modal('confirm-delete-ai-conversation')->close();
+        Flux::toast(__('Conversation deleted.'), variant: 'success');
+    }
+
+    private function findConversationForProjectOrFail(int $conversationId): AiConversation
+    {
+        $conversation = AiConversation::query()->findOrFail($conversationId);
+
+        if ($conversation->project_id !== $this->projectId) {
+            abort(404);
+        }
+
+        return $conversation;
+    }
+
+    private function clearComputedCaches(): void
+    {
+        unset(
+            $this->conversations,
+            $this->activeConversation,
+            $this->messages,
+            $this->hasPendingReply,
+            $this->latestFailedAssistantMessageId,
+        );
+    }
+
+    private function syncBrowserUrl(?AiConversation $conversation): void
+    {
+        $url = $conversation instanceof AiConversation
+            ? route('project.ask', [$this->project, $conversation])
+            : route('project.ask', $this->project);
+
+        $this->js('window.history.replaceState({}, "", '.json_encode($url).')');
+    }
+};
+?>
+
+<div
+    @if ($this->hasPendingReply) wire:poll.2s @endif
+    class="max-w-7xl mx-auto w-full min-w-0 py-1 sm:py-2"
+>
+    <div class="flex flex-col lg:flex-row gap-5 min-w-0 lg:h-[calc(100vh-8.5rem)]">
+        {{-- Desktop History Column --}}
+        <aside
+            aria-label="{{ __('Conversation history') }}"
+            class="hidden lg:flex lg:w-72 xl:w-80 shrink-0 flex-col bg-surface-card rounded-2xl border border-ghost shadow-ambient overflow-hidden"
+        >
+            @include('components.projects.ask.history-panel', [
+                'conversations' => $this->conversations,
+                'activeConversationId' => $this->conversationId,
+                'renamingConversationId' => $this->renamingConversationId,
+                'keyPrefix' => 'desktop',
+            ])
+        </aside>
+
+        {{-- Main Chat Surface --}}
+        <section class="flex-1 min-w-0 flex flex-col bg-surface-card rounded-2xl border border-ghost shadow-ambient overflow-hidden min-h-[70vh] lg:min-h-0">
+            <header class="px-4 sm:px-6 py-3.5 border-b border-ghost flex items-center justify-between gap-3 shrink-0 min-w-0">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <flux:modal.trigger name="ask-history-drawer" class="lg:hidden shrink-0">
+                        <flux:button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            icon="bars-3-bottom-left"
+                            aria-label="{{ __('Open conversation history') }}"
+                            data-test="open-ask-history-drawer"
+                            class="min-h-11 min-w-11"
+                        />
+                    </flux:modal.trigger>
+
+                    <div class="min-w-0">
+                        <h1 class="font-headline font-bold text-base sm:text-lg text-ink truncate">
+                            {{ $this->activeConversation?->title ?: __('Ask about :project', ['project' => $this->project->name]) }}
+                        </h1>
+                        <p class="text-xs text-ink-muted truncate">
+                            {{ __('Answers use only this project\'s tasks, decisions, notebooks, and inbox.') }}
+                        </p>
+                    </div>
+                </div>
+
+                <flux:button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    icon="plus"
+                    wire:click="newChat"
+                    class="lg:hidden shrink-0 min-h-11"
+                >
+                    {{ __('New') }}
+                </flux:button>
+            </header>
+
+            {{-- Message Thread --}}
+            <div class="flex-1 overflow-y-auto px-4 sm:px-6 py-6 min-w-0">
+                <div class="max-w-3xl mx-auto w-full flex flex-col gap-6 min-w-0">
+                    @if ($this->messages->isEmpty())
+                        <div class="py-6 sm:py-10 flex flex-col items-center text-center gap-6">
+                            <div class="size-12 rounded-2xl bg-brand-tint text-accent-content flex items-center justify-center" aria-hidden="true">
+                                <flux:icon.sparkles class="size-6" />
+                            </div>
+
+                            <div class="space-y-1.5 max-w-md">
+                                <h2 class="font-headline font-bold text-xl text-ink">
+                                    {{ __('What do you want to know about :project?', ['project' => $this->project->name]) }}
+                                </h2>
+                                <p class="text-sm text-ink-muted leading-relaxed">
+                                    {{ __('Ask questions grounded in your project data with inline citations to ADRs, tasks, and notebook pages.') }}
+                                </p>
+                            </div>
+
+                            @if ($this->hasAiConnection)
+                                <div class="w-full max-w-lg flex flex-col gap-2.5 text-left">
+                                    @foreach ($this->exampleQuestions as $index => $question)
+                                        <button
+                                            type="button"
+                                            wire:click="askExample(@js($question))"
+                                            data-test="ask-example-{{ $index }}"
+                                            class="w-full rounded-xl border border-ghost bg-surface-low/60 hover:bg-surface-low px-4 py-3 min-h-11 text-sm font-medium text-ink flex items-center justify-between gap-3 transition-colors cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                                        >
+                                            <span>{{ $question }}</span>
+                                            <flux:icon.arrow-right class="size-4 text-ink-muted shrink-0" aria-hidden="true" />
+                                        </button>
+                                    @endforeach
+                                </div>
+                            @endif
+                        </div>
+                    @else
+                        @foreach ($this->messages as $message)
+                            @if ($message->role === \App\Enums\AiMessageRole::User)
+                                <div wire:key="ai-message-{{ $message->id }}" class="flex justify-end min-w-0">
+                                    <div class="max-w-[88%] sm:max-w-[78%] rounded-2xl rounded-br-sm bg-brand-tint/75 dark:bg-surface-high px-4 py-3 text-sm text-ink whitespace-pre-wrap break-words">{{ $message->content }}</div>
+                                </div>
+                            @else
+                                <div wire:key="ai-message-{{ $message->id }}" class="flex items-start gap-3 min-w-0">
+                                    <div class="size-8 rounded-xl bg-brand-tint text-accent-content flex items-center justify-center shrink-0 mt-0.5" aria-hidden="true">
+                                        <flux:icon.sparkles class="size-4" />
+                                    </div>
+
+                                    <div class="flex-1 min-w-0 max-w-full flex flex-col gap-2.5">
+                                        @if ($message->status->isPending())
+                                            <div role="status" class="inline-flex items-center gap-2.5 py-2 text-sm text-ink-muted">
+                                                <span class="inline-flex items-center gap-1" aria-hidden="true">
+                                                    <span class="size-1.5 rounded-full bg-brand animate-bounce motion-reduce:animate-none"></span>
+                                                    <span class="size-1.5 rounded-full bg-brand animate-bounce [animation-delay:150ms] motion-reduce:animate-none"></span>
+                                                    <span class="size-1.5 rounded-full bg-brand animate-bounce [animation-delay:300ms] motion-reduce:animate-none"></span>
+                                                </span>
+                                                <span>{{ __('Thinking…') }}</span>
+                                            </div>
+                                        @elseif ($message->status->isFailed())
+                                            <flux:callout variant="danger" icon="exclamation-circle" inline>
+                                                <flux:callout.text>
+                                                    {{ $message->error ?: __('Something went wrong. Try again.') }}
+                                                </flux:callout.text>
+
+                                                @if ($message->id === $this->latestFailedAssistantMessageId)
+                                                    <x-slot name="actions">
+                                                        <flux:button
+                                                            type="button"
+                                                            size="sm"
+                                                            variant="outline"
+                                                            wire:click="retryReply({{ $message->id }})"
+                                                            data-test="retry-ai-reply-{{ $message->id }}"
+                                                            class="bg-surface-card! max-md:min-h-11"
+                                                        >
+                                                            {{ __('Retry') }}
+                                                        </flux:button>
+                                                    </x-slot>
+                                                @endif
+                                            </flux:callout>
+                                        @else
+                                            <div class="markdown-content text-sm min-w-0 max-w-full overflow-hidden">
+                                                {{ \App\Support\AiReplyFormatter::toHtml($message->content) }}
+                                            </div>
+
+                                            <div
+                                                class="flex flex-wrap items-center justify-between gap-2 pt-1"
+                                                x-data="{
+                                                    copied: false,
+                                                    timer: null,
+                                                    async copyReply() {
+                                                        clearTimeout(this.timer);
+                                                        try {
+                                                            await navigator.clipboard.writeText(@js($message->content));
+                                                            this.copied = true;
+                                                            this.timer = setTimeout(() => this.copied = false, 2000);
+                                                        } catch (e) {}
+                                                    }
+                                                }"
+                                            >
+                                                @if (filled($message->model))
+                                                    <span class="text-xs font-mono text-ink-muted break-all">
+                                                        {{ $message->model }}
+                                                    </span>
+                                                @endif
+
+                                                <button
+                                                    type="button"
+                                                    x-on:click="copyReply()"
+                                                    class="inline-flex items-center gap-1.5 px-2.5 py-1 min-h-8 max-md:min-h-11 rounded-lg text-xs font-medium text-ink-muted hover:text-ink hover:bg-surface-low transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                                                >
+                                                    <flux:icon x-show="!copied" name="clipboard-document" variant="micro" class="size-3.5" aria-hidden="true" />
+                                                    <flux:icon x-show="copied" x-cloak name="check" variant="micro" class="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                                                    <span x-text="copied ? '{{ __('Copied') }}' : '{{ __('Copy') }}'">{{ __('Copy') }}</span>
+                                                </button>
+                                            </div>
+                                        @endif
+                                    </div>
+                                </div>
+                            @endif
+                        @endforeach
+                    @endif
+                </div>
+            </div>
+
+            {{-- Composer / Missing Connection Footer --}}
+            <footer class="px-4 sm:px-6 py-4 border-t border-ghost bg-surface-low/40 shrink-0 min-w-0">
+                <div class="max-w-3xl mx-auto w-full min-w-0">
+                    @if (! $this->hasAiConnection)
+                        <flux:callout
+                            variant="warning"
+                            icon="key"
+                            inline
+                            :heading="__('No AI connection configured')"
+                            :text="__('Add an AI provider API key in Settings → Integrations to start asking questions.')"
+                        >
+                            <x-slot name="actions">
+                                <flux:button
+                                    :href="route('integrations.edit')"
+                                    wire:navigate
+                                    size="sm"
+                                    variant="outline"
+                                    class="bg-surface-card! max-md:min-h-11"
+                                >
+                                    {{ __('Settings → Integrations') }}
+                                </flux:button>
+                            </x-slot>
+                        </flux:callout>
+                    @else
+                        <form
+                            wire:submit="sendMessage"
+                            data-test="ask-composer"
+                            x-data="{
+                                charCount: {{ mb_strlen($draft) }},
+                                maxChars: {{ \App\Actions\AiConversations\SendAiMessageAction::MAX_CONTENT_LENGTH }}
+                            }"
+                            class="flex flex-col gap-2 min-w-0"
+                        >
+                            <div class="rounded-xl border border-ghost bg-surface-card p-2.5 sm:p-3 flex flex-col gap-2 focus-within:border-brand-strong focus-within:ring-4 focus-within:ring-brand/15 transition-shadow">
+                                <label for="ask-composer-input" class="sr-only">
+                                    {{ __('Ask a question about this project') }}
+                                </label>
+
+                                <textarea
+                                    id="ask-composer-input"
+                                    wire:model="draft"
+                                    rows="2"
+                                    @input="charCount = $el.value.length"
+                                    @keydown.enter="if (! $event.shiftKey && ! $event.isComposing) { $event.preventDefault(); $wire.sendMessage(); }"
+                                    @disabled($this->hasPendingReply)
+                                    placeholder="{{ __('Ask about this project…') }}"
+                                    class="w-full resize-none bg-transparent text-sm text-ink placeholder:text-ink-subtle outline-none disabled:opacity-60"
+                                ></textarea>
+
+                                <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                    <div class="flex items-center gap-3 text-[11px] text-ink-muted">
+                                        <span class="hidden sm:inline">{{ __('Enter to send · Shift+Enter for new line') }}</span>
+                                        <span
+                                            class="tabular-nums"
+                                            :class="charCount > maxChars ? 'text-danger dark:text-red-400 font-medium' : ''"
+                                            x-text="`${charCount.toLocaleString()} / ${maxChars.toLocaleString()}`"
+                                        >
+                                            {{ number_format(mb_strlen($draft)) }} / {{ number_format(\App\Actions\AiConversations\SendAiMessageAction::MAX_CONTENT_LENGTH) }}
+                                        </span>
+                                    </div>
+
+                                    <flux:button
+                                        type="submit"
+                                        size="sm"
+                                        variant="primary"
+                                        icon="paper-airplane"
+                                        :disabled="$this->hasPendingReply"
+                                        data-test="send-ask-message"
+                                        class="max-md:min-h-11"
+                                    >
+                                        {{ __('Send') }}
+                                    </flux:button>
+                                </div>
+                            </div>
+
+                            <flux:error name="draft" />
+                        </form>
+                    @endif
+                </div>
+            </footer>
+        </section>
+    </div>
+
+    {{-- Phone History Drawer --}}
+    <flux:modal name="ask-history-drawer" variant="flyout" position="left" class="w-[85vw] max-w-xs p-0!">
+        <div class="h-full bg-surface-card">
+            @include('components.projects.ask.history-panel', [
+                'conversations' => $this->conversations,
+                'activeConversationId' => $this->conversationId,
+                'renamingConversationId' => $this->renamingConversationId,
+                'keyPrefix' => 'mobile',
+            ])
+        </div>
+    </flux:modal>
+
+    {{-- Delete Confirmation Modal --}}
+    <flux:modal name="confirm-delete-ai-conversation" class="w-[calc(100vw-2rem)] max-w-md">
+        <div class="space-y-6">
+            <div>
+                <flux:heading size="lg">{{ __('Delete conversation?') }}</flux:heading>
+                <flux:text class="mt-2">
+                    {{ __('This will permanently remove this conversation and all of its messages.') }}
+                </flux:text>
+            </div>
+
+            <div class="flex justify-end gap-2">
+                <flux:modal.close>
+                    <flux:button type="button" variant="ghost" class="max-md:min-h-11">{{ __('Cancel') }}</flux:button>
+                </flux:modal.close>
+
+                <flux:button
+                    type="button"
+                    variant="danger"
+                    wire:click="deleteConversation"
+                    data-test="confirm-delete-ai-conversation-button"
+                    class="max-md:min-h-11"
+                >
+                    {{ __('Delete') }}
+                </flux:button>
+            </div>
+        </div>
+    </flux:modal>
+</div>

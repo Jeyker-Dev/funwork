@@ -68,6 +68,15 @@
             >
                 {{ __('Files') }}
             </flux:sidebar.item>
+
+            <flux:sidebar.item
+                icon="sparkles"
+                :href="route('project.ask', ['project' => $project])"
+                :current="request()->routeIs('project.ask')"
+                wire:navigate
+            >
+                {{ __('Ask') }}
+            </flux:sidebar.item>
         </flux:sidebar.group>
     </flux:sidebar.nav>
 
