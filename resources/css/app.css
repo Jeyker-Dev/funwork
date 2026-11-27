@@ -26,15 +26,15 @@
     --color-ink-muted: #5a5c5d;
     --color-ink-subtle: #757779;
 
-    --color-brand: #ff6d00;
-    --color-brand-warm: #ff8a3d;
-    --color-brand-hover: #f45f00;
-    --color-brand-hover-warm: #ff7a24;
-    --color-brand-ink: #431407;
-    --color-brand-strong: #c2410c;
-    --color-brand-deep: #9b3f00;
-    --color-brand-tint: #fff0ea;
-    --color-brand-glow: #ffc96f;
+    --color-brand: #2B59C3;
+    --color-brand-warm: #3B6FD8;
+    --color-brand-hover: #234BA8;
+    --color-brand-hover-warm: #2F62C9;
+    --color-brand-ink: #FFFFFF;
+    --color-brand-strong: #1F4BB0;
+    --color-brand-deep: #173A8A;
+    --color-brand-tint: #EEF3FD;
+    --color-brand-glow: #9DB8F5;
 
     --color-ghost: rgb(172 173 175 / 0.2);
     --color-danger: #b02500;
@@ -71,11 +71,11 @@
         --color-ink-muted: var(--color-zinc-400);
         --color-ink-subtle: var(--color-zinc-500);
 
-        --color-brand-tint: rgb(194 65 12 / 0.15);
+        --color-brand-tint: rgb(43 89 195 / 0.15);
         --color-ghost: rgb(255 255 255 / 0.1);
 
         --color-accent: var(--color-brand-strong);
-        --color-accent-content: var(--color-orange-400);
+        --color-accent-content: var(--color-blue-400);
         --color-accent-foreground: var(--color-white);
     }
 }
@@ -123,7 +123,7 @@ textarea:focus[data-flux-control],
 select:focus[data-flux-control] {
     @apply outline-hidden;
     border-color: var(--color-brand-strong);
-    box-shadow: 0 0 0 4px rgb(255 109 0 / 0.15);
+    box-shadow: 0 0 0 4px rgb(43 89 195 / 0.15);
 }
 
 /* Flux renders primary buttons with no variant attribute, so they are matched by the accent background class it emits. */
@@ -140,7 +140,7 @@ select:focus[data-flux-control] {
 
     &:focus-visible {
         outline: none;
-        box-shadow: 0 0 0 4px rgb(255 109 0 / 0.25);
+        box-shadow: 0 0 0 4px rgb(43 89 195 / 0.25);
     }
 }
 
@@ -421,7 +421,7 @@ select:focus[data-flux-control] {
         }
 
         &:is(.dark, .dark *):hover {
-            color: var(--color-orange-300);
+            color: var(--color-blue-300);
         }
     }
 
@@ -440,7 +440,7 @@ select:focus[data-flux-control] {
     opacity: 1 !important;
     transform: rotate(-2deg) scale(1.02);
     box-shadow: 0 20px 35px -6px rgb(15 23 42 / 0.18), 0 8px 16px -4px rgb(15 23 42 / 0.08);
-    outline: 2px solid rgb(255 109 0 / 0.35);
+    outline: 2px solid rgb(43 89 195 / 0.35);
     border-radius: 0.75rem;
     cursor: grabbing !important;
     pointer-events: none;
@@ -471,7 +471,7 @@ select:focus[data-flux-control] {
 }
 
 [data-task-column][data-status="Done"] .task-sort-ghost {
-    border-color: rgb(255 109 0 / 0.55);
+    border-color: rgb(43 89 195 / 0.55);
     background-color: var(--color-brand-tint);
 
     &::after {

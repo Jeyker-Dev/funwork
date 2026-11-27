@@ -47,7 +47,7 @@ new class extends Component {
                 :aria-pressed="(view === 'grid').toString()"
                 aria-label="Grid view"
                 title="Grid view"
-                :class="view === 'grid' ? 'bg-brand-tint text-brand-deep dark:text-orange-400' : 'text-ink-muted hover:text-ink'"
+                :class="view === 'grid' ? 'bg-brand-tint text-brand-deep dark:text-accent-content' : 'text-ink-muted hover:text-ink'"
                 class="min-h-8 min-w-8 p-1.5 rounded-lg flex items-center justify-center transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             >
                 <flux:icon.squares-2x2 class="size-4" />
@@ -59,7 +59,7 @@ new class extends Component {
                 :aria-pressed="(view === 'list').toString()"
                 aria-label="List view"
                 title="List view"
-                :class="view === 'list' ? 'bg-brand-tint text-brand-deep dark:text-orange-400' : 'text-ink-muted hover:text-ink'"
+                :class="view === 'list' ? 'bg-brand-tint text-brand-deep dark:text-accent-content' : 'text-ink-muted hover:text-ink'"
                 class="min-h-8 min-w-8 p-1.5 rounded-lg flex items-center justify-center transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             >
                 <flux:icon.list-bullet class="size-4" />

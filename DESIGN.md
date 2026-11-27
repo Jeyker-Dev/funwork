@@ -1,4 +1,4 @@
-# FunWork Design System: Luminous Editorial
+# Keystone Design System: Luminous Editorial
 
 Source: Stitch project "FunWork" (`14584368472277721493`), design system
 "Luminous Editorial". This file is the source of truth for visual decisions
@@ -9,7 +9,7 @@ fixes the places where the Stitch spec fails the accessibility floor.
 
 The interface reads like a calm editorial publication, not a generic SaaS
 dashboard: generous whitespace, layered light-grey surfaces, one luminous
-orange accent, and confident Manrope headlines. Structure comes from tone
+cobalt accent, and confident Manrope headlines. Structure comes from tone
 and depth, not from lines.
 
 ## 2. Color
@@ -38,23 +38,15 @@ Layers stack like sheets of paper. Lower layers are darker; cards are white.
 
 | Token | Hex | Use |
 |---|---|---|
-| `brand` | `#ff6d00` | Primary button gradient start, decorative accents, active bars, icons, focus glow |
-| `brand-warm` | `#ff8a3d` | Primary button gradient end |
-| `brand-hover` | `#f45f00` | Primary button hover gradient start |
-| `brand-hover-warm` | `#ff7a24` | Primary button hover gradient end |
-| `brand-ink` | `#431407` | Label text on bright orange primary buttons (5.2–7.1:1 across stops) |
-| `brand-strong` | `#c2410c` | `--color-accent` for filled small controls with white marks, links (white text 5.2:1) |
-| `brand-deep` | `#9b3f00` | Text on light tints (6.3:1 on `surface`) |
-| `brand-tint` | `#fff0ea` | Badge and selection backgrounds |
-| `brand-glow` | `#ffc96f` | Gradient end for top borders |
-
-**Accessibility correction.** White text on `#ff6d00`–`#ff8a3d` (2.3–2.8:1) fails
-the 4.5:1 floor, and so does the legacy `orange-500` accent (2.8:1). Rule:
-bright orange never carries white text. Primary buttons pair the luminous
-`brand` → `brand-warm` gradient with dark `brand-ink` (`#431407`, 5.2–7.1:1)
-semibold text; smaller controls with white marks (checkboxes, radios,
-switches) use `brand-strong` (`#c2410c`); and orange text on light surfaces
-uses `brand-strong` or `brand-deep`.
+| `brand` | `#2B59C3` | Primary button gradient start, decorative accents, active bars, icons, focus glow (white text 6.3:1) |
+| `brand-warm` | `#3B6FD8` | Primary button gradient end (white text 4.7:1) |
+| `brand-hover` | `#234BA8` | Primary button hover gradient start |
+| `brand-hover-warm` | `#2F62C9` | Primary button hover gradient end |
+| `brand-ink` | `#FFFFFF` | White label text on cobalt primary buttons (passes on every stop) |
+| `brand-strong` | `#1F4BB0` | `--color-accent` for filled small controls with white marks, links (white text 7.8:1) |
+| `brand-deep` | `#173A8A` | Text on light tints (9.4:1 on `brand-tint` `#EEF3FD`) |
+| `brand-tint` | `#EEF3FD` | Badge and selection backgrounds |
+| `brand-glow` | `#9DB8F5` | Decorative glow line only (gradient end for top borders) |
 
 ### Status
 
@@ -78,7 +70,7 @@ Stitch defines no dark theme, but the app supports one through
 | `surface-card` | `zinc-900` with a ghost border |
 | `surface-high` | `zinc-800` |
 | `ink` / `ink-muted` | `zinc-100` / `zinc-400` |
-| `brand-strong` | unchanged for `--color-accent` fills (white text 5.2:1); primary buttons keep `brand` → `brand-warm` with `brand-ink` text; text uses `accent-content` = `orange-400` |
+| `brand-strong` | unchanged for `--color-accent` fills (white text 7.8:1); primary buttons keep `brand` → `brand-warm` with `brand-ink` (`#FFFFFF`) text; text uses `accent-content` = `blue-400` (`#60A5FA`, 7.0:1 on `zinc-900`) |
 
 The surface and ink tokens are redefined under `.dark`, so `bg-surface`,
 `text-ink`, and friends need no `dark:` variants.
@@ -91,18 +83,18 @@ them as utilities: `bg-surface`, `bg-surface-low`, `bg-surface-card`,
 `bg-brand`, `bg-brand-warm`, `bg-brand-hover`, `bg-brand-hover-warm`,
 `text-brand-ink`, `bg-brand-strong`, `text-brand-deep`, `bg-brand-tint`,
 `border-ghost`, `shadow-ambient`. Flux's `--color-accent` points at
-`brand-strong`; `--color-accent-content` is the accessible orange for text.
+`brand-strong`; `--color-accent-content` is the accessible cobalt for text
+(`brand-strong` in light mode, `blue-400` in dark mode).
 
 ## 3. Signature Gradient
 
 - **Glow line:** a 4px top border on featured cards, auth cards, and modals,
-  from `brand` to `brand-glow` at 90°. It replaces the current
-  `#f59e42 → #facc15` gradient in `.form-line` and `.line-card`.
-- **Primary button fill:** `brand` (`#ff6d00`) to `brand-warm` (`#ff8a3d`)
-  at 90° (hover: `brand-hover` `#f45f00` to `brand-hover-warm` `#ff7a24`),
-  with `brand-ink` (`#431407`) semibold text. White text on light orange
-  fails the 4.5:1 floor (2.3–2.8:1); `brand-ink` passes across every stop
-  (5.2–7.1:1 resting, 4.7–6.0:1 hover) in both light and dark themes.
+  from `brand` (`#2B59C3`) to `brand-glow` (`#9DB8F5`) at 90°.
+- **Primary button fill:** `brand` (`#2B59C3`) to `brand-warm` (`#3B6FD8`)
+  at 90° (hover: `brand-hover` `#234BA8` to `brand-hover-warm` `#2F62C9`),
+  with `brand-ink` (`#FFFFFF`) semibold text. White text passes the 4.5:1
+  floor across every stop (6.3:1 on `brand`, 4.7:1 on `brand-warm`) in both
+  light and dark themes.
 - Use the gradient only for focal points: one primary CTA per view, plus
   the glow line on the main card.
 

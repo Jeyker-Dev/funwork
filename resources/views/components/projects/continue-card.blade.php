@@ -47,7 +47,7 @@
             <div class="space-y-2 w-full">
                 <div class="flex justify-between items-center text-xs font-medium text-ink-muted">
                     <span>{{ $continue->doneTasksCount }} of {{ $continue->totalTasksCount }} tasks done</span>
-                    <span class="font-semibold text-brand-deep dark:text-orange-400">{{ $continue->progressPercent }}%</span>
+                    <span class="font-semibold text-brand-deep dark:text-accent-content">{{ $continue->progressPercent }}%</span>
                 </div>
 
                 <div

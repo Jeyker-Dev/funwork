@@ -11,7 +11,7 @@
         </div>
 
         <div class="flex items-center gap-3">
-            <span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-brand/25 bg-brand-tint px-2.5 py-1 text-xs font-semibold text-brand-deep dark:text-orange-300">
+            <span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-brand/25 bg-brand-tint px-2.5 py-1 text-xs font-semibold text-brand-deep dark:text-accent-content">
                 <span class="size-1.5 rounded-full bg-brand"></span>
                 4 tasks this week
             </span>
@@ -68,12 +68,12 @@
             <x-auth.board-card
                 class="board-preview__mover relative z-20 h-[var(--board-card-h)] border-brand/40! shadow-ambient! ring-2 ring-brand/80 dark:border-brand/50!"
                 area="Design"
-                area-classes="border-brand/25 bg-brand-tint text-brand-deep dark:text-orange-300"
+                area-classes="border-brand/25 bg-brand-tint text-brand-deep dark:text-accent-content"
                 title="Review the login redesign"
                 initials="FW"
                 avatar-classes="bg-brand text-brand-ink"
             >
-                <x-slot:meta><flux:icon.check-circle variant="micro" class="size-4 shrink-0 text-brand-strong dark:text-orange-400" /></x-slot:meta>
+                <x-slot:meta><flux:icon.check-circle variant="micro" class="size-4 shrink-0 text-accent-content" /></x-slot:meta>
                 <x-slot:footer>
                     <div class="grid items-center">
                         <span class="board-preview__status-before col-start-1 row-start-1 flex items-center gap-1 whitespace-nowrap text-ink-muted"><flux:icon.clock variant="micro" class="size-3.5 shrink-0" /><span>In progress</span></span>
