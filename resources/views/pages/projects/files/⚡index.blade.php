@@ -2,7 +2,12 @@
 
 use App\Actions\Files\DeleteSelectionAction;
 use App\Actions\Files\DownloadFilesZipAction;
+use App\Actions\Files\DownloadProjectFileAction;
+use App\Data\Files\FileSelectionData;
 use App\Enums\FileCategory;
+use App\Exceptions\BusinessRuleException;
+use App\Exceptions\Files\FolderNotFound;
+use App\Exceptions\Files\ProjectFileNotFound;
 use App\Livewire\Forms\UploadFileForm;
 use App\Models\Folder;
 use App\Models\Project;
@@ -157,30 +162,67 @@ class extends Component
         Flux::modal('delete-confirmation')->show();
     }
 
-    public function downloadFolder(int $folderId, DownloadFilesZipAction $action)
-    {
-        $this->selectedIds = ['folder_'.$folderId];
-
-        return $this->downloadSelected($action);
-    }
-
-    #[On('download-single-file')]
-    public function downloadSingleFile(int $fileId, DownloadFilesZipAction $action)
-    {
-        $this->selectedIds = ['file_'.$fileId];
-
-        return $this->downloadSelected($action);
-    }
-
-    public function downloadSelected(DownloadFilesZipAction $action)
+    public function downloadFolder(int $folderId, DownloadFilesZipAction $action): mixed
     {
         $this->authorize('view', $this->project);
 
-        if (empty($this->selectedIds)) {
+        return $this->downloadSelection($action, FileSelectionData::forSingleFolder($folderId));
+    }
+
+    #[On('download-single-file')]
+    public function downloadSingleFile(int $fileId, DownloadProjectFileAction $action): mixed
+    {
+        $this->authorize('view', $this->project);
+
+        try {
+            $response = $action($this->project, $fileId);
+        } catch (ProjectFileNotFound) {
+            abort(404);
+        } catch (BusinessRuleException $exception) {
+            Flux::toast(
+                heading: 'Download failed',
+                text: $exception->getMessage(),
+                variant: 'error',
+                duration: 5000,
+            );
+
             return null;
         }
 
-        $response = $action($this->project, $this->selectedIds);
+        $this->dispatch('download-completed');
+
+        return $response;
+    }
+
+    public function downloadSelected(DownloadFilesZipAction $action): mixed
+    {
+        $this->authorize('view', $this->project);
+
+        $selection = FileSelectionData::fromIds($this->selectedIds);
+
+        if ($selection->isEmpty()) {
+            return null;
+        }
+
+        return $this->downloadSelection($action, $selection);
+    }
+
+    private function downloadSelection(DownloadFilesZipAction $action, FileSelectionData $selection): mixed
+    {
+        try {
+            $response = $action($this->project, $selection);
+        } catch (FolderNotFound|ProjectFileNotFound) {
+            abort(404);
+        } catch (BusinessRuleException $exception) {
+            Flux::toast(
+                heading: 'Download failed',
+                text: $exception->getMessage(),
+                variant: 'error',
+                duration: 5000,
+            );
+
+            return null;
+        }
 
         $this->clearSelection();
         $this->dispatch('download-completed');
@@ -193,31 +235,24 @@ class extends Component
     {
         $this->authorize('view', $this->project);
 
-        if (empty($this->selectedIds)) {
+        $selection = FileSelectionData::fromIds($this->selectedIds);
+
+        if ($selection->isEmpty()) {
             return;
         }
 
-        try {
-            $action($this->project, $this->selectedIds);
+        $action($this->project, $selection);
 
-            $this->clearSelection();
+        $this->clearSelection();
 
-            Flux::modal('delete-confirmation')->close();
+        Flux::modal('delete-confirmation')->close();
 
-            Flux::toast(
-                heading: 'Items Deleted',
-                text: 'The selected items have been deleted successfully.',
-                variant: 'success',
-                duration: 3000,
-            );
-        } catch (ValidationException $e) {
-            Flux::toast(
-                heading: 'Action failed',
-                text: $e->getMessage(),
-                variant: 'error',
-                duration: 5000,
-            );
-        }
+        Flux::toast(
+            heading: 'Items Deleted',
+            text: 'The selected items have been deleted successfully.',
+            variant: 'success',
+            duration: 3000,
+        );
 
         Flux::modals()->close();
     }

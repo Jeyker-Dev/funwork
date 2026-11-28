@@ -24,9 +24,7 @@ class ProjectFilePreviewController extends Controller
             abort(404);
         }
 
-        $driver = config("filesystems.disks.{$projectFile->disk}.driver");
-
-        if ($driver === 's3') {
+        if ($projectFile->isStoredOnS3()) {
             return redirect($disk->temporaryUrl(
                 $projectFile->file_path,
                 now()->addMinutes(15),

@@ -46,6 +46,29 @@ it('triggers folder download synchronously and clears selection', function () {
         ->assertFileDownloaded();
 });
 
+it('downloads a single file directly without clearing the current bulk selection', function () {
+    Storage::fake('local');
+
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+    $file = ProjectFile::factory()->create([
+        'project_id' => $project->id,
+        'created_by' => $user->id,
+        'name' => 'notes.txt',
+        'disk' => 'local',
+        'file_path' => 'projects/'.$project->id.'/notes.txt',
+    ]);
+    Storage::disk('local')->put($file->file_path, 'note content');
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::projects.files.index', ['project' => $project])
+        ->set('selectedIds', ['file_99', 'folder_42'])
+        ->call('downloadSingleFile', $file->id)
+        ->assertSet('selectedIds', ['file_99', 'folder_42'])
+        ->assertFileDownloaded('notes.txt');
+});
+
 it('downloads a folder as a ZIP containing files from a subfolder', function () {
     Storage::fake('local');
 

@@ -2,141 +2,159 @@
 
 namespace App\Actions\Files;
 
+use App\Data\Files\FileSelectionData;
+use App\Exceptions\Files\FolderNotFound;
+use App\Exceptions\Files\ProjectFileNotFound;
+use App\Exceptions\Files\ProjectFileUnavailable;
+use App\Models\Folder;
 use App\Models\Project;
+use App\Models\ProjectFile;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Str;
+use RuntimeException;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Throwable;
 use ZipArchive;
 
 class DownloadFilesZipAction
 {
-    public function __invoke(Project $project, array $selectedIds)
+    private const string LOCAL_DISK = 'local';
+
+    private const string TEMP_DIRECTORY = 'temp';
+
+    public function __construct(
+        private readonly DownloadProjectFileAction $downloadProjectFile,
+    ) {}
+
+    /**
+     * @throws FolderNotFound
+     * @throws ProjectFileNotFound
+     * @throws ProjectFileUnavailable
+     */
+    public function __invoke(Project $project, FileSelectionData $selection): BinaryFileResponse|RedirectResponse
     {
         Gate::authorize('view', $project);
 
-        if (count($selectedIds) === 1 && str_starts_with($selectedIds[0], 'file_')) {
-            $fileId = str_replace('file_', '', $selectedIds[0]);
-            $file = $project->files()->find($fileId);
-            abort_unless($file, 404);
-
-            Gate::authorize('view', $file);
-
-            if (! Storage::disk($file->disk)->exists($file->file_path)) {
-                throw ValidationException::withMessages([
-                    'files' => 'The requested file is unavailable.',
-                ]);
-            }
-
-            if ($file->disk === 'local') {
-                $absolutePath = Storage::disk($file->disk)->path($file->file_path);
-
-                return response()->download($absolutePath, $file->name);
-            } else {
-                $url = Storage::disk($file->disk)->temporaryUrl(
-                    $file->file_path,
-                    now()->addMinutes(60),
-                    ['ResponseContentDisposition' => 'attachment; filename="'.$file->name.'"']
-                );
-
-                return redirect()->to($url);
-            }
+        if ($selection->isSingleFile()) {
+            return ($this->downloadProjectFile)($project, (int) $selection->singleFileId());
         }
 
-        $zip = new ZipArchive;
-
-        $zipFileName = 'download_'.time().'.zip';
-        $zipPath = Storage::disk('local')->path('temp/'.$zipFileName);
-
-        // Ensure temp directory exists
-        if (! Storage::disk('local')->exists('temp')) {
-            Storage::disk('local')->makeDirectory('temp');
-        }
-
-        $tempFilesToClean = [];
-
-        if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true) {
-
-            try {
-                foreach ($selectedIds as $item) {
-                    if (str_starts_with($item, 'file_')) {
-                        $fileId = str_replace('file_', '', $item);
-                        $file = $project->files()->find($fileId);
-                        abort_unless($file, 404);
-
-                        Gate::authorize('view', $file);
-
-                        if (! Storage::disk($file->disk)->exists($file->file_path)) {
-                            throw ValidationException::withMessages([
-                                'files' => 'One or more requested files are unavailable.',
-                            ]);
-                        }
-
-                        if ($file->disk === 'local') {
-                            $absolutePath = Storage::disk($file->disk)->path($file->file_path);
-                            $zip->addFile($absolutePath, $file->name);
-                        } else {
-                            $tempId = uniqid('s3_');
-                            Storage::disk('local')->put('temp/'.$tempId, Storage::disk($file->disk)->readStream($file->file_path));
-                            $localTempPath = Storage::disk('local')->path('temp/'.$tempId);
-                            $zip->addFile($localTempPath, $file->name);
-                            $tempFilesToClean[] = 'temp/'.$tempId;
-                        }
-                    }
-
-                    if (str_starts_with($item, 'folder_')) {
-                        $folderId = str_replace('folder_', '', $item);
-                        $folder = $project->folders()->find($folderId);
-                        abort_unless($folder, 404);
-
-                        Gate::authorize('view', $folder);
-                        $this->addFolderToZip($zip, $folder, $folder->name.'/', $tempFilesToClean);
-                    }
-                }
-            } catch (\Exception $e) {
-                $zip->close();
-                Storage::disk('local')->delete('temp/'.$zipFileName);
-                foreach ($tempFilesToClean as $tempFile) {
-                    Storage::disk('local')->delete($tempFile);
-                }
-                throw $e;
-            }
-
-            $zip->close();
-
-            // Clean up temporary S3 files after zip is closed
-            foreach ($tempFilesToClean as $tempFile) {
-                Storage::disk('local')->delete($tempFile);
-            }
-        }
+        $zipPath = $this->createZipArchive($project, $selection);
 
         return response()->download($zipPath)->deleteFileAfterSend(true);
     }
 
-    private function addFolderToZip(ZipArchive $zip, $folder, $currentPath, array &$tempFilesToClean)
+    private function createZipArchive(Project $project, FileSelectionData $selection): string
+    {
+        return $this->withZipArchive(function (ZipArchive $zip, string $stagingDir) use ($project, $selection): void {
+            foreach ($selection->fileIds as $fileId) {
+                $file = $this->resolveFile($project, $fileId);
+                $this->addFileToZip($zip, $file, $file->name, $stagingDir);
+            }
+
+            foreach ($selection->folderIds as $folderId) {
+                $folder = $this->resolveFolder($project, $folderId);
+                $this->addFolderToZip($zip, $folder, $folder->name.'/', $stagingDir);
+            }
+        });
+    }
+
+    /**
+     * @param  callable(ZipArchive, string): void  $populate
+     */
+    private function withZipArchive(callable $populate): string
+    {
+        $localDisk = Storage::disk(self::LOCAL_DISK);
+        $localDisk->makeDirectory(self::TEMP_DIRECTORY);
+
+        $token = (string) Str::uuid();
+        $zipRelativePath = self::TEMP_DIRECTORY."/download_{$token}.zip";
+        $stagingDir = self::TEMP_DIRECTORY."/staging_{$token}";
+        $zipPath = $localDisk->path($zipRelativePath);
+
+        $zip = new ZipArchive;
+
+        if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            throw new RuntimeException("Unable to create ZIP archive at [{$zipPath}].");
+        }
+
+        try {
+            $populate($zip, $stagingDir);
+            $zip->close();
+        } catch (Throwable $exception) {
+            $zip->close();
+            $localDisk->delete($zipRelativePath);
+
+            throw $exception;
+        } finally {
+            $localDisk->deleteDirectory($stagingDir);
+        }
+
+        return $zipPath;
+    }
+
+    private function resolveFile(Project $project, int $fileId): ProjectFile
+    {
+        $file = $project->files()->find($fileId)
+            ?? throw ProjectFileNotFound::inProject($fileId, $project);
+
+        Gate::authorize('view', $file);
+
+        return $file;
+    }
+
+    private function resolveFolder(Project $project, int $folderId): Folder
+    {
+        $folder = $project->folders()->find($folderId)
+            ?? throw FolderNotFound::inProject($folderId, $project);
+
+        Gate::authorize('view', $folder);
+
+        return $folder;
+    }
+
+    private function addFileToZip(ZipArchive $zip, ProjectFile $file, string $archivePath, string $stagingDir): void
+    {
+        $disk = Storage::disk($file->disk);
+
+        if (! $disk->exists($file->file_path)) {
+            throw ProjectFileUnavailable::forArchive();
+        }
+
+        $localPath = $file->isStoredOnS3()
+            ? $this->stageRemoteFile($file, $stagingDir)
+            : $disk->path($file->file_path);
+
+        $zip->addFile($localPath, $archivePath);
+    }
+
+    private function addFolderToZip(ZipArchive $zip, Folder $folder, string $currentPath, string $stagingDir): void
     {
         $zip->addEmptyDir($currentPath);
+        $folder->loadMissing(['files', 'children']);
 
         foreach ($folder->files as $file) {
-            if (! Storage::disk($file->disk)->exists($file->file_path)) {
-                throw ValidationException::withMessages([
-                    'files' => 'One or more requested files are unavailable.',
-                ]);
-            }
-
-            if ($file->disk === 'local') {
-                $absolutePath = Storage::disk($file->disk)->path($file->file_path);
-                $zip->addFile($absolutePath, $currentPath.$file->name);
-            } else {
-                $tempId = uniqid('s3_');
-                Storage::disk('local')->put('temp/'.$tempId, Storage::disk($file->disk)->readStream($file->file_path));
-                $localTempPath = Storage::disk('local')->path('temp/'.$tempId);
-                $zip->addFile($localTempPath, $currentPath.$file->name);
-                $tempFilesToClean[] = 'temp/'.$tempId;
-            }
+            Gate::authorize('view', $file);
+            $this->addFileToZip($zip, $file, $currentPath.$file->name, $stagingDir);
         }
 
         foreach ($folder->children as $childFolder) {
-            $this->addFolderToZip($zip, $childFolder, $currentPath.$childFolder->name.'/', $tempFilesToClean);
+            Gate::authorize('view', $childFolder);
+            $this->addFolderToZip($zip, $childFolder, $currentPath.$childFolder->name.'/', $stagingDir);
         }
+    }
+
+    private function stageRemoteFile(ProjectFile $file, string $stagingDir): string
+    {
+        $stagedRelativePath = $stagingDir.'/'.Str::uuid();
+
+        Storage::disk(self::LOCAL_DISK)->put(
+            $stagedRelativePath,
+            Storage::disk($file->disk)->readStream($file->file_path),
+        );
+
+        return Storage::disk(self::LOCAL_DISK)->path($stagedRelativePath);
     }
 }

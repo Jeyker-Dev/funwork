@@ -1,10 +1,13 @@
 <?php
 
 use App\Actions\Files\MoveSelectionAction;
+use App\Data\Files\FileSelectionData;
+use App\Exceptions\BusinessRuleException;
+use App\Exceptions\Files\FolderNotFound;
+use App\Exceptions\Files\ProjectFileNotFound;
 use App\Models\Folder;
 use App\Models\Project;
 use Flux\Flux;
-use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
@@ -92,18 +95,27 @@ new class extends Component {
         $this->newFolderName = '';
     }
 
-    public function move(MoveSelectionAction $action)
+    public function move(MoveSelectionAction $action): void
     {
         $this->authorize('view', $this->project);
 
         try {
-            $action($this->project, $this->selectedIds, $this->targetFolderId);
-            Flux::modal('move-items-modal')->close();
-            $this->dispatch('items-moved');
-            Flux::toast('Items moved successfully.');
-        } catch (ValidationException $e) {
-            $this->addError('targetFolderId', $e->getMessage());
+            $action(
+                $this->project,
+                FileSelectionData::fromIds($this->selectedIds),
+                $this->targetFolderId,
+            );
+        } catch (FolderNotFound|ProjectFileNotFound) {
+            abort(404);
+        } catch (BusinessRuleException $exception) {
+            $this->addError('targetFolderId', $exception->getMessage());
+
+            return;
         }
+
+        Flux::modal('move-items-modal')->close();
+        $this->dispatch('items-moved');
+        Flux::toast('Items moved successfully.');
     }
 
     public function with(): array

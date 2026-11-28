@@ -2,99 +2,108 @@
 
 namespace App\Actions\Files;
 
+use App\Data\Files\FileSelectionData;
+use App\Exceptions\Files\CannotMoveFolderIntoDescendant;
+use App\Exceptions\Files\FolderNotFound;
+use App\Exceptions\Files\ProjectFileNotFound;
+use App\Exceptions\Files\SameDestinationFolder;
 use App\Models\Folder;
 use App\Models\Project;
-use App\Models\ProjectFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\ValidationException;
 
 class MoveSelectionAction
 {
     /**
-     * @param  Project  $project  The active project
-     * @param  array  $selectedIds  Format: ['file_1', 'folder_2']
-     * @param  int|null  $targetFolderId  Destination folder ID (null for root)
-     *
-     * @throws ValidationException
+     * @throws CannotMoveFolderIntoDescendant
+     * @throws FolderNotFound
+     * @throws ProjectFileNotFound
+     * @throws SameDestinationFolder
      */
-    public function __invoke(Project $project, array $selectedIds, ?int $targetFolderId): void
+    public function __invoke(Project $project, FileSelectionData $selection, ?int $targetFolderId): void
     {
         Gate::authorize('view', $project);
 
-        DB::transaction(function () use ($project, $selectedIds, $targetFolderId) {
-            $targetFolder = null;
-            if ($targetFolderId !== null) {
-                $targetFolder = Folder::where('project_id', $project->id)->find($targetFolderId);
-                abort_unless($targetFolder, 404);
-                Gate::authorize('view', $targetFolder);
+        DB::transaction(function () use ($project, $selection, $targetFolderId): void {
+            $targetFolder = $this->resolveTargetFolder($project, $targetFolderId);
+
+            foreach ($selection->fileIds as $fileId) {
+                $this->moveFile($project, $fileId, $targetFolder);
             }
 
-            foreach ($selectedIds as $idStr) {
-                if (str_starts_with($idStr, 'file_')) {
-                    $fileId = (int) substr($idStr, 5);
-                    $file = ProjectFile::where('project_id', $project->id)->find($fileId);
-                    abort_unless($file, 404);
-
-                    Gate::authorize('update', $file);
-
-                    if ($file->folder_id === $targetFolderId) {
-                        throw ValidationException::withMessages(['targetFolderId' => 'Source and target directories are identical.']);
-                    }
-
-                    $newName = $this->getUniqueFileName($project->id, $targetFolderId, $file->name);
-                    $file->update(['folder_id' => $targetFolderId, 'name' => $newName]);
-                } elseif (str_starts_with($idStr, 'folder_')) {
-                    $folderId = (int) substr($idStr, 7);
-                    $folder = Folder::where('project_id', $project->id)->find($folderId);
-                    abort_unless($folder, 404);
-
-                    Gate::authorize('update', $folder);
-
-                    if ($folder->parent_id === $targetFolderId) {
-                        throw ValidationException::withMessages(['targetFolderId' => 'Source and target directories are identical.']);
-                    }
-
-                    if ($targetFolder) {
-                        $current = $targetFolder;
-                        while ($current) {
-                            if ($current->id === $folder->id) {
-                                throw ValidationException::withMessages(['targetFolderId' => 'Cannot move a folder into itself or its descendants.']);
-                            }
-                            $current = $current->parent;
-                        }
-                    }
-
-                    $newName = $this->getUniqueFolderName($project->id, $targetFolderId, $folder->name);
-                    $folder->update(['parent_id' => $targetFolderId, 'name' => $newName]);
-                }
+            foreach ($selection->folderIds as $folderId) {
+                $this->moveFolder($project, $folderId, $targetFolder);
             }
         });
     }
 
-    private function getUniqueFileName(int $projectId, ?int $targetFolderId, string $originalName): string
+    private function resolveTargetFolder(Project $project, ?int $targetFolderId): ?Folder
     {
-        $newName = $originalName;
-        $counter = 1;
-        $extension = pathinfo($originalName, PATHINFO_EXTENSION);
-        $filename = pathinfo($originalName, PATHINFO_FILENAME);
-        while (ProjectFile::where('project_id', $projectId)->where('folder_id', $targetFolderId)->where('name', $newName)->exists()) {
-            $newName = $extension ? "{$filename} ({$counter}).{$extension}" : "{$filename} ({$counter})";
-            $counter++;
+        if ($targetFolderId === null) {
+            return null;
         }
 
-        return $newName;
+        $targetFolder = $project->folders()->find($targetFolderId)
+            ?? throw FolderNotFound::inProject($targetFolderId, $project);
+
+        Gate::authorize('view', $targetFolder);
+
+        return $targetFolder;
     }
 
-    private function getUniqueFolderName(int $projectId, ?int $targetFolderId, string $originalName): string
+    private function moveFile(Project $project, int $fileId, ?Folder $targetFolder): void
     {
-        $newName = $originalName;
+        $file = $project->files()->find($fileId)
+            ?? throw ProjectFileNotFound::inProject($fileId, $project);
+
+        Gate::authorize('update', $file);
+
+        $occupiedNames = $project->files()
+            ->where('folder_id', $targetFolder?->id)
+            ->pluck('name')
+            ->all();
+
+        $uniqueName = $this->nextAvailableName(
+            $occupiedNames,
+            pathinfo($file->name, PATHINFO_FILENAME),
+            pathinfo($file->name, PATHINFO_EXTENSION),
+        );
+
+        $file->moveTo($targetFolder, $uniqueName);
+    }
+
+    private function moveFolder(Project $project, int $folderId, ?Folder $targetFolder): void
+    {
+        $folder = $project->folders()->find($folderId)
+            ?? throw FolderNotFound::inProject($folderId, $project);
+
+        Gate::authorize('update', $folder);
+
+        $occupiedNames = $project->folders()
+            ->where('parent_id', $targetFolder?->id)
+            ->pluck('name')
+            ->all();
+
+        $uniqueName = $this->nextAvailableName($occupiedNames, $folder->name);
+
+        $folder->moveTo($targetFolder, $uniqueName);
+    }
+
+    /**
+     * @param  list<string>  $occupiedNames
+     */
+    private function nextAvailableName(array $occupiedNames, string $baseName, string $extension = ''): string
+    {
+        $occupied = array_flip($occupiedNames);
+        $suffix = $extension !== '' ? ".{$extension}" : '';
+        $candidate = "{$baseName}{$suffix}";
         $counter = 1;
-        while (Folder::where('project_id', $projectId)->where('parent_id', $targetFolderId)->where('name', $newName)->exists()) {
-            $newName = "{$originalName} ({$counter})";
+
+        while (isset($occupied[$candidate])) {
+            $candidate = "{$baseName} ({$counter}){$suffix}";
             $counter++;
         }
 
-        return $newName;
+        return $candidate;
     }
 }

@@ -1,12 +1,16 @@
 <?php
 
 use App\Actions\Files\MoveSelectionAction;
+use App\Data\Files\FileSelectionData;
+use App\Exceptions\Files\CannotMoveFolderIntoDescendant;
+use App\Exceptions\Files\FolderNotFound;
+use App\Exceptions\Files\ProjectFileNotFound;
+use App\Exceptions\Files\SameDestinationFolder;
 use App\Models\Folder;
 use App\Models\Project;
 use App\Models\ProjectFile;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
@@ -32,11 +36,14 @@ it('moves files and folders to a target folder', function () {
         'name' => 'Subfolder',
     ]);
 
-    $action = new MoveSelectionAction;
-    $action($project, ['file_'.$file->id, 'folder_'.$folder->id], $targetFolder->id);
+    app(MoveSelectionAction::class)(
+        $project,
+        FileSelectionData::fromIds(['file_'.$file->id, 'folder_'.$folder->id]),
+        $targetFolder->id,
+    );
 
-    expect($file->fresh()->folder_id)->toBe($targetFolder->id);
-    expect($folder->fresh()->parent_id)->toBe($targetFolder->id);
+    expect($file->fresh()->folder_id)->toBe($targetFolder->id)
+        ->and($folder->fresh()->parent_id)->toBe($targetFolder->id);
 });
 
 it('prevents moving to the same directory', function () {
@@ -51,13 +58,11 @@ it('prevents moving to the same directory', function () {
         'created_by' => $user->id,
     ]);
 
-    $action = new MoveSelectionAction;
-
-    expect(fn () => $action($project, ['file_'.$file->id], $folder->id))
-        ->toThrow(ValidationException::class);
+    expect(fn () => app(MoveSelectionAction::class)($project, FileSelectionData::forSingleFile($file->id), $folder->id))
+        ->toThrow(SameDestinationFolder::class);
 });
 
-it('prevents inception paradox (moving folder into itself or descendant)', function () {
+it('prevents moving a folder into itself or its descendants', function () {
     $user = User::factory()->create();
     $this->actingAs($user);
     $project = Project::factory()->create(['owner_id' => $user->id]);
@@ -66,19 +71,35 @@ it('prevents inception paradox (moving folder into itself or descendant)', funct
     $child = Folder::factory()->create(['project_id' => $project->id, 'parent_id' => $parent->id, 'created_by' => $user->id]);
     $grandchild = Folder::factory()->create(['project_id' => $project->id, 'parent_id' => $child->id, 'created_by' => $user->id]);
 
-    $action = new MoveSelectionAction;
+    $action = app(MoveSelectionAction::class);
 
-    // Move into itself
-    expect(fn () => $action($project, ['folder_'.$parent->id], $parent->id))
-        ->toThrow(ValidationException::class);
+    expect(fn () => $action($project, FileSelectionData::forSingleFolder($parent->id), $parent->id))
+        ->toThrow(CannotMoveFolderIntoDescendant::class);
 
-    // Move into child
-    expect(fn () => $action($project, ['folder_'.$parent->id], $child->id))
-        ->toThrow(ValidationException::class);
+    expect(fn () => $action($project, FileSelectionData::forSingleFolder($parent->id), $child->id))
+        ->toThrow(CannotMoveFolderIntoDescendant::class);
 
-    // Move into grandchild
-    expect(fn () => $action($project, ['folder_'.$parent->id], $grandchild->id))
-        ->toThrow(ValidationException::class);
+    expect(fn () => $action($project, FileSelectionData::forSingleFolder($parent->id), $grandchild->id))
+        ->toThrow(CannotMoveFolderIntoDescendant::class);
+});
+
+it('throws domain not-found exceptions when target or selected items do not belong to the project', function () {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+    $otherProject = Project::factory()->create();
+
+    $otherFile = ProjectFile::factory()->create(['project_id' => $otherProject->id]);
+    $otherFolder = Folder::factory()->create(['project_id' => $otherProject->id]);
+    $ownFile = ProjectFile::factory()->create(['project_id' => $project->id, 'created_by' => $user->id]);
+
+    $action = app(MoveSelectionAction::class);
+
+    expect(fn () => $action($project, FileSelectionData::forSingleFile($ownFile->id), $otherFolder->id))
+        ->toThrow(FolderNotFound::class);
+
+    expect(fn () => $action($project, FileSelectionData::forSingleFile($otherFile->id), null))
+        ->toThrow(ProjectFileNotFound::class);
 });
 
 it('auto-renames items on collision', function () {
@@ -89,7 +110,6 @@ it('auto-renames items on collision', function () {
     $sourceFolder = Folder::factory()->create(['project_id' => $project->id, 'created_by' => $user->id]);
     $targetFolder = Folder::factory()->create(['project_id' => $project->id, 'created_by' => $user->id]);
 
-    // Create file and folder in target folder with names "document.txt" and "Subfolder"
     ProjectFile::factory()->create([
         'project_id' => $project->id,
         'folder_id' => $targetFolder->id,
@@ -103,7 +123,6 @@ it('auto-renames items on collision', function () {
         'name' => 'Subfolder',
     ]);
 
-    // Create file and folder in source folder with the SAME names
     $movingFile = ProjectFile::factory()->create([
         'project_id' => $project->id,
         'folder_id' => $sourceFolder->id,
@@ -117,9 +136,12 @@ it('auto-renames items on collision', function () {
         'name' => 'Subfolder',
     ]);
 
-    $action = new MoveSelectionAction;
-    $action($project, ['file_'.$movingFile->id, 'folder_'.$movingFolder->id], $targetFolder->id);
+    app(MoveSelectionAction::class)(
+        $project,
+        FileSelectionData::fromIds(['file_'.$movingFile->id, 'folder_'.$movingFolder->id]),
+        $targetFolder->id,
+    );
 
-    expect($movingFile->fresh()->name)->toBe('document (1).txt');
-    expect($movingFolder->fresh()->name)->toBe('Subfolder (1)');
+    expect($movingFile->fresh()->name)->toBe('document (1).txt')
+        ->and($movingFolder->fresh()->name)->toBe('Subfolder (1)');
 });

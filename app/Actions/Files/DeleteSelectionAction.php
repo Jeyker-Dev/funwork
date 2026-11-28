@@ -2,6 +2,7 @@
 
 namespace App\Actions\Files;
 
+use App\Data\Files\FileSelectionData;
 use App\Models\Folder;
 use App\Models\Project;
 use App\Models\ProjectFile;
@@ -10,28 +11,24 @@ use Illuminate\Support\Facades\Gate;
 
 class DeleteSelectionAction
 {
-    public function __invoke(Project $project, array $selectedIds): void
+    public function __invoke(Project $project, FileSelectionData $selection): void
     {
         Gate::authorize('view', $project);
 
-        DB::transaction(function () use ($project, $selectedIds) {
-            foreach ($selectedIds as $item) {
-                if (str_starts_with($item, 'file_')) {
-                    $fileId = str_replace('file_', '', $item);
-                    $file = $project->files()->find($fileId);
+        DB::transaction(function () use ($project, $selection): void {
+            foreach ($selection->fileIds as $fileId) {
+                $file = $project->files()->find($fileId);
 
-                    if ($file) {
-                        $this->deleteFile($file);
-                    }
+                if ($file !== null) {
+                    $this->deleteFile($file);
                 }
+            }
 
-                if (str_starts_with($item, 'folder_')) {
-                    $folderId = str_replace('folder_', '', $item);
-                    $folder = $project->folders()->find($folderId);
+            foreach ($selection->folderIds as $folderId) {
+                $folder = $project->folders()->find($folderId);
 
-                    if ($folder) {
-                        $this->deleteFolder($folder);
-                    }
+                if ($folder !== null) {
+                    $this->deleteFolder($folder);
                 }
             }
         });
@@ -41,23 +38,18 @@ class DeleteSelectionAction
     {
         Gate::authorize('delete', $file);
 
-        // We only soft delete in the DB as per the SoftDeletes trait.
-        // We could also delete the physical file if it's a hard delete,
-        // but typically with SoftDeletes we keep the file or handle it differently.
-        // For this action, we'll just soft delete the record.
         $file->delete();
     }
 
     private function deleteFolder(Folder $folder): void
     {
         Gate::authorize('delete', $folder);
+        $folder->loadMissing(['files', 'children']);
 
-        // Recursively delete files
         foreach ($folder->files as $file) {
             $this->deleteFile($file);
         }
 
-        // Recursively delete child folders
         foreach ($folder->children as $childFolder) {
             $this->deleteFolder($childFolder);
         }

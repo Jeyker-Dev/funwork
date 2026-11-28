@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\FileCategory;
+use App\Exceptions\Files\SameDestinationFolder;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -25,6 +26,8 @@ class ProjectFile extends Model
     use HasFactory, SoftDeletes;
 
     private const string FALLBACK_EXTENSION_LABEL = 'File';
+
+    private const string S3_DRIVER = 's3';
 
     private const string MIME_TYPE_SEPARATOR = '/';
 
@@ -65,6 +68,28 @@ class ProjectFile extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function isStoredOnS3(): bool
+    {
+        return config("filesystems.disks.{$this->disk}.driver") === self::S3_DRIVER;
+    }
+
+    /**
+     * @throws SameDestinationFolder
+     */
+    public function moveTo(?Folder $targetFolder, string $name): void
+    {
+        $targetFolderId = $targetFolder?->id;
+
+        if ($this->folder_id === $targetFolderId) {
+            throw SameDestinationFolder::create();
+        }
+
+        $this->update([
+            'folder_id' => $targetFolderId,
+            'name' => $name,
+        ]);
     }
 
     /**
