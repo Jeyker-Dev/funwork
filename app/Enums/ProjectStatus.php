@@ -50,7 +50,7 @@ enum ProjectStatus: string
     {
         return match (self::resolve($status)) {
             self::Active => 'bg-brand',
-            self::Planning => 'bg-zinc-500 dark:bg-zinc-400',
+            self::Planning => 'bg-brand-glow',
             self::OnHold => 'bg-zinc-400',
             self::Done, self::Completed => 'bg-emerald-500',
             null => 'bg-zinc-400',
@@ -61,7 +61,7 @@ enum ProjectStatus: string
     {
         return match (self::resolve($status)) {
             self::Active => 'bg-brand',
-            self::Planning => 'bg-zinc-500 dark:bg-zinc-400',
+            self::Planning => 'bg-brand-glow',
             self::OnHold => 'bg-zinc-400',
             self::Done, self::Completed => 'bg-emerald-500',
             null => 'bg-brand',
