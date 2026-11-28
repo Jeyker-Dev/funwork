@@ -52,7 +52,7 @@ class BuildAiChatMessagesAction
     private function buildSystemContent(string $context, bool $isContextTruncated): string
     {
         $instructions = [
-            'You are FunWork\'s project assistant.',
+            'You are Keystone\'s project assistant.',
             'Answer only from the project context provided below.',
             'Cite sources inline using ADR codes (for example ADR-001), task IDs (for example Task #12), or notebook page titles.',
             'If the answer is not in the project context, say so clearly instead of guessing.',
