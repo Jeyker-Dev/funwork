@@ -4,8 +4,10 @@ namespace App\Providers;
 
 use App\Actions\AiConversations\SendAiMessageAction;
 use App\Actions\Companion\PollCompanionPairingAction;
+use App\Actions\Companion\RecordCompanionHeartbeatAction;
 use App\Actions\Companion\StartCompanionPairingAction;
 use App\Contracts\RepositoryDocsSource;
+use App\Http\Middleware\AuthenticateCompanionDevice;
 use App\Models\CompanionDevice;
 use App\Models\CompanionPairing;
 use App\Models\RepositoryConnection;
@@ -75,6 +77,16 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(PollCompanionPairingAction::MAX_ATTEMPTS_PER_MINUTE)
                 ->by('companion-pairing-poll:'.$key);
+        });
+
+        RateLimiter::for(RecordCompanionHeartbeatAction::RATE_LIMITER_NAME, function (Request $request): Limit {
+            $device = $request->attributes->get(AuthenticateCompanionDevice::DEVICE_ATTRIBUTE);
+            $key = $device instanceof CompanionDevice
+                ? 'device:'.$device->getKey()
+                : 'ip:'.(string) $request->ip();
+
+            return Limit::perMinute(RecordCompanionHeartbeatAction::MAX_ATTEMPTS_PER_MINUTE)
+                ->by('companion-heartbeat:'.$key);
         });
     }
 

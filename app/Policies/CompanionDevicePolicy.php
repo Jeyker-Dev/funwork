@@ -17,6 +17,11 @@ class CompanionDevicePolicy
         return $companionDevice->user_id === $user->id;
     }
 
+    public function createJob(User $user, CompanionDevice $companionDevice): bool
+    {
+        return $companionDevice->user_id === $user->id;
+    }
+
     public function revoke(User $user, CompanionDevice $companionDevice): bool
     {
         return $companionDevice->user_id === $user->id;

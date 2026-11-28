@@ -1,8 +1,13 @@
 <?php
 
 use App\Actions\Companion\PollCompanionPairingAction;
+use App\Actions\Companion\RecordCompanionHeartbeatAction;
 use App\Actions\Companion\StartCompanionPairingAction;
+use App\Http\Controllers\Companion\ClaimCompanionJobController;
+use App\Http\Controllers\Companion\CompanionHeartbeatController;
 use App\Http\Controllers\Companion\CompanionMeController;
+use App\Http\Controllers\Companion\CompleteCompanionJobController;
+use App\Http\Controllers\Companion\FailCompanionJobController;
 use App\Http\Controllers\Companion\PollCompanionPairingController;
 use App\Http\Controllers\Companion\StartCompanionPairingController;
 use App\Http\Middleware\AuthenticateCompanionDevice;
@@ -20,4 +25,20 @@ Route::post('/pairings/poll', PollCompanionPairingController::class)
 // Authenticated companion endpoints (device Bearer token only).
 Route::middleware(AuthenticateCompanionDevice::class)->group(function (): void {
     Route::get('/me', CompanionMeController::class)->name('companion.me');
+
+    Route::post('/heartbeat', CompanionHeartbeatController::class)
+        ->middleware('throttle:'.RecordCompanionHeartbeatAction::RATE_LIMITER_NAME)
+        ->name('companion.heartbeat');
+
+    Route::post('/jobs/{job}/claim', ClaimCompanionJobController::class)
+        ->whereNumber('job')
+        ->name('companion.jobs.claim');
+
+    Route::post('/jobs/{job}/complete', CompleteCompanionJobController::class)
+        ->whereNumber('job')
+        ->name('companion.jobs.complete');
+
+    Route::post('/jobs/{job}/fail', FailCompanionJobController::class)
+        ->whereNumber('job')
+        ->name('companion.jobs.fail');
 });

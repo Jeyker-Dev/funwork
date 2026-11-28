@@ -1,11 +1,13 @@
 <?php
 
 use App\Exceptions\BusinessRuleException;
+use App\Http\Middleware\AuthenticateCompanionDevice;
 use App\Http\Middleware\ForceJsonResponse;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Routing\Middleware\SubstituteBindings;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Route;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -26,6 +28,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // The app is only reachable through the Caddy proxy on the internal network,
         // so its X-Forwarded-* headers are trusted to detect HTTPS and the client IP.
         $middleware->trustProxies(at: '*');
+        $middleware->prependToPriorityList(ThrottleRequests::class, AuthenticateCompanionDevice::class);
         $middleware->preventRequestForgery(except: [
             'webhooks/github/repository-connections/*',
         ]);

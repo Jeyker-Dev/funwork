@@ -1,0 +1,222 @@
+<?php
+
+use App\Actions\Companion\CreateCompanionPingJobAction;
+use App\Actions\Companion\RecordCompanionHeartbeatAction;
+use App\Actions\Companion\RevokeCompanionDeviceAction;
+use App\Enums\CompanionAgentCli;
+use App\Enums\CompanionJobStatus;
+use App\Models\CompanionDevice;
+use App\Models\CompanionJob;
+use App\Models\User;
+
+it('updates last_seen_at, companion_version, and agents on heartbeat and returns heartbeat interval', function () {
+    $this->freezeSecond();
+
+    $user = User::factory()->create();
+    $plainToken = CompanionDevice::generatePlainTextToken();
+    $device = CompanionDevice::factory()
+        ->for($user)
+        ->withPlainTextToken($plainToken)
+        ->create([
+            'companion_version' => '0.1.0',
+            'agents' => null,
+            'last_seen_at' => null,
+        ]);
+
+    $agents = [
+        ['name' => CompanionAgentCli::ClaudeCode->value, 'version' => '1.0.24'],
+        ['name' => CompanionAgentCli::Codex->value, 'version' => '0.4.1'],
+        ['name' => CompanionAgentCli::GeminiCli->value, 'version' => '0.9.0'],
+        ['name' => CompanionAgentCli::Antigravity->value, 'version' => '2.0.0'],
+    ];
+
+    $response = $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson(route('companion.heartbeat'), [
+            'companion_version' => '0.2.0',
+            'agents' => $agents,
+        ])
+        ->assertSuccessful()
+        ->assertExactJson([
+            'heartbeat_interval' => CompanionDevice::HEARTBEAT_INTERVAL_SECONDS,
+            'jobs' => [],
+        ]);
+
+    expect($response->headers->getCookies())->toBeEmpty();
+
+    $freshDevice = $device->fresh();
+
+    expect($freshDevice->companion_version)->toBe('0.2.0')
+        ->and($freshDevice->agents)->toBe($agents)
+        ->and($freshDevice->last_seen_at->equalTo(now()))->toBeTrue();
+});
+
+it('rejects invalid heartbeat payloads including unknown agent CLI names and duplicate agents', function (array $payload, string $errorKey) {
+    $user = User::factory()->create();
+    $plainToken = CompanionDevice::generatePlainTextToken();
+    CompanionDevice::factory()
+        ->for($user)
+        ->withPlainTextToken($plainToken)
+        ->create();
+
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson(route('companion.heartbeat'), $payload)
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors($errorKey);
+})->with([
+    'missing version' => [['agents' => []], 'companion_version'],
+    'unknown agent name' => [[
+        'companion_version' => '0.1.0',
+        'agents' => [['name' => 'cursor', 'version' => '1.0.0']],
+    ], 'agents.0.name'],
+    'missing agent version' => [[
+        'companion_version' => '0.1.0',
+        'agents' => [['name' => 'claude-code']],
+    ], 'agents.0.version'],
+    'duplicate agent name' => [[
+        'companion_version' => '0.1.0',
+        'agents' => [
+            ['name' => 'codex', 'version' => '1.0.0'],
+            ['name' => 'codex', 'version' => '1.1.0'],
+        ],
+    ], 'agents.1.name'],
+    'too many agents' => [[
+        'companion_version' => '0.1.0',
+        'agents' => [
+            ['name' => 'claude-code', 'version' => '1.0.0'],
+            ['name' => 'codex', 'version' => '1.0.0'],
+            ['name' => 'gemini-cli', 'version' => '1.0.0'],
+            ['name' => 'antigravity', 'version' => '1.0.0'],
+            ['name' => 'extra', 'version' => '1.0.0'],
+        ],
+    ], 'agents'],
+    'version too long' => [[
+        'companion_version' => str_repeat('1', 41),
+        'agents' => [],
+    ], 'companion_version'],
+    'agent version too long' => [[
+        'companion_version' => '0.1.0',
+        'agents' => [['name' => 'claude-code', 'version' => str_repeat('1', 61)]],
+    ], 'agents.0.version'],
+]);
+
+it('rejects heartbeat from a revoked device with 401', function () {
+    $user = User::factory()->create();
+    $plainToken = CompanionDevice::generatePlainTextToken();
+    $device = CompanionDevice::factory()
+        ->for($user)
+        ->withPlainTextToken($plainToken)
+        ->create();
+
+    app(RevokeCompanionDeviceAction::class)($user, $device);
+
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson(route('companion.heartbeat'), [
+            'companion_version' => '0.1.0',
+            'agents' => [],
+        ])
+        ->assertUnauthorized();
+});
+
+it('considers a device online at 44 seconds and offline at 46 seconds via isOnline and online scope', function () {
+    $this->freezeSecond();
+
+    $user = User::factory()->create();
+    $plainToken = CompanionDevice::generatePlainTextToken();
+    $device = CompanionDevice::factory()
+        ->for($user)
+        ->withPlainTextToken($plainToken)
+        ->create(['last_seen_at' => null]);
+
+    expect($device->isOnline())->toBeFalse()
+        ->and(CompanionDevice::query()->online()->pluck('id')->all())->toBe([]);
+
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson(route('companion.heartbeat'), [
+            'companion_version' => '0.1.0',
+            'agents' => [],
+        ])
+        ->assertSuccessful();
+
+    $this->travel(44)->seconds();
+
+    expect($device->fresh()->isOnline())->toBeTrue()
+        ->and(CompanionDevice::query()->online()->pluck('id')->all())->toBe([$device->id]);
+
+    $this->travel(2)->seconds();
+
+    expect($device->fresh()->isOnline())->toBeFalse()
+        ->and(CompanionDevice::query()->online()->pluck('id')->all())->toBe([]);
+
+    // Revoked devices are never considered online even right after a heartbeat.
+    $device->recordHeartbeat('0.1.0', []);
+    expect($device->fresh()->isOnline())->toBeTrue();
+
+    app(RevokeCompanionDeviceAction::class)($user, $device);
+    expect($device->fresh()->isOnline())->toBeFalse()
+        ->and(CompanionDevice::query()->online()->pluck('id')->all())->toBe([]);
+});
+
+it('returns only this device pending unexpired jobs on heartbeat and expires stale ones', function () {
+    $this->freezeSecond();
+
+    $userA = User::factory()->create();
+    $userB = User::factory()->create();
+
+    $tokenA = CompanionDevice::generatePlainTextToken();
+    $deviceA = CompanionDevice::factory()->for($userA)->withPlainTextToken($tokenA)->create();
+    $deviceB = CompanionDevice::factory()->for($userB)->create();
+
+    $pendingJobA = app(CreateCompanionPingJobAction::class)($userA, $deviceA);
+    $otherDeviceJob = app(CreateCompanionPingJobAction::class)($userB, $deviceB);
+
+    $claimedJobA = CompanionJob::factory()->for($deviceA)->for($userA)->claimed()->create();
+    $expiredPendingJobA = CompanionJob::factory()->for($deviceA)->for($userA)->expired()->create();
+
+    $response = $this->withHeader('Authorization', 'Bearer '.$tokenA)
+        ->postJson(route('companion.heartbeat'), [
+            'companion_version' => '0.1.0',
+            'agents' => [],
+        ])
+        ->assertSuccessful();
+
+    expect($response->json('jobs'))->toHaveCount(1)
+        ->and($response->json('jobs.0.id'))->toBe($pendingJobA->id)
+        ->and($response->json('jobs.0.type'))->toBe('ping')
+        ->and($response->json('jobs.0.payload'))->toBe(['device_id' => $deviceA->id])
+        ->and($expiredPendingJobA->fresh()->status)->toBe(CompanionJobStatus::Expired)
+        ->and($claimedJobA->fresh()->status)->toBe(CompanionJobStatus::Claimed)
+        ->and($otherDeviceJob->fresh()->status)->toBe(CompanionJobStatus::Pending);
+});
+
+it('rate limits heartbeat requests per device without throttling another device from the same IP', function () {
+    $user = User::factory()->create();
+
+    $tokenA = CompanionDevice::generatePlainTextToken();
+    $tokenB = CompanionDevice::generatePlainTextToken();
+
+    CompanionDevice::factory()->for($user)->withPlainTextToken($tokenA)->create();
+    CompanionDevice::factory()->for($user)->withPlainTextToken($tokenB)->create();
+
+    for ($attempt = 1; $attempt <= RecordCompanionHeartbeatAction::MAX_ATTEMPTS_PER_MINUTE; $attempt++) {
+        $this->withHeader('Authorization', 'Bearer '.$tokenA)
+            ->postJson(route('companion.heartbeat'), [
+                'companion_version' => '0.1.0',
+                'agents' => [],
+            ])
+            ->assertSuccessful();
+    }
+
+    $this->withHeader('Authorization', 'Bearer '.$tokenA)
+        ->postJson(route('companion.heartbeat'), [
+            'companion_version' => '0.1.0',
+            'agents' => [],
+        ])
+        ->assertTooManyRequests();
+
+    $this->withHeader('Authorization', 'Bearer '.$tokenB)
+        ->postJson(route('companion.heartbeat'), [
+            'companion_version' => '0.1.0',
+            'agents' => [],
+        ])
+        ->assertSuccessful();
+});

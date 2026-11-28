@@ -1,5 +1,6 @@
 <?php
 
+use App\Console\Commands\ExpireCompanionJobsCommand;
 use App\Console\Commands\SendDailyDigestCommand;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -10,3 +11,4 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command(SendDailyDigestCommand::class)->hourly();
+Schedule::command(ExpireCompanionJobsCommand::class)->everyMinute();

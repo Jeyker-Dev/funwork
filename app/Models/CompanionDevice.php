@@ -5,9 +5,11 @@ namespace App\Models;
 use Database\Factories\CompanionDeviceFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
 #[Fillable([
@@ -30,6 +32,10 @@ class CompanionDevice extends Model
 
     public const int TOKEN_RANDOM_LENGTH = 40;
 
+    public const int HEARTBEAT_INTERVAL_SECONDS = 15;
+
+    public const int ONLINE_WINDOW_SECONDS = 45;
+
     /**
      * @return array<string, string>
      */
@@ -45,6 +51,23 @@ class CompanionDevice extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function jobs(): HasMany
+    {
+        return $this->hasMany(CompanionJob::class);
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeOnline(Builder $query): Builder
+    {
+        return $query
+            ->whereNull('revoked_at')
+            ->whereNotNull('last_seen_at')
+            ->where('last_seen_at', '>=', now()->subSeconds(self::ONLINE_WINDOW_SECONDS));
     }
 
     public static function generatePlainTextToken(): string
@@ -65,6 +88,27 @@ class CompanionDevice extends Model
     public function isRevoked(): bool
     {
         return $this->revoked_at !== null;
+    }
+
+    public function isOnline(): bool
+    {
+        if ($this->isRevoked() || $this->last_seen_at === null) {
+            return false;
+        }
+
+        return $this->last_seen_at->gte(now()->subSeconds(self::ONLINE_WINDOW_SECONDS));
+    }
+
+    /**
+     * @param  list<array{name: string, version: string}>  $agents
+     */
+    public function recordHeartbeat(string $companionVersion, array $agents): void
+    {
+        $this->update([
+            'companion_version' => $companionVersion,
+            'agents' => $agents,
+            'last_seen_at' => now(),
+        ]);
     }
 
     public function revoke(): void

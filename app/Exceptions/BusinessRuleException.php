@@ -11,7 +11,12 @@ abstract class BusinessRuleException extends Exception
     public function render(Request $request): Response
     {
         return $request->expectsJson()
-            ? response()->json(['message' => $this->getMessage()], 422)
+            ? response()->json(['message' => $this->getMessage()], $this->statusCode())
             : back()->withErrors(['domain' => $this->getMessage()]);
+    }
+
+    protected function statusCode(): int
+    {
+        return Response::HTTP_UNPROCESSABLE_ENTITY;
     }
 }
