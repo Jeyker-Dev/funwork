@@ -86,4 +86,8 @@ Route::middleware(['auth', 'verified', RememberLastVisitedProject::class])->grou
         ->name('project.notebooks.pages.edit');
 });
 
+Route::livewire('/companion/pair', 'pages::companion.pair')
+    ->middleware(['auth', 'verified'])
+    ->name('companion.pair');
+
 require __DIR__.'/settings.php';

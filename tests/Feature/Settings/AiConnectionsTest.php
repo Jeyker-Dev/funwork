@@ -5,18 +5,19 @@ use App\Models\AiConnection;
 use App\Models\User;
 use Livewire\Livewire;
 
-test('integrations page renders the AI connections card at the top with callouts and disabled companion row', function () {
+test('integrations page renders the AI connections card at the top with callouts and Your computers section', function () {
     $user = User::factory()->create();
 
     $html = $this->actingAs($user)
         ->get(route('integrations.edit'))
         ->assertSuccessful()
         ->assertSeeLivewire('settings.ai-connections')
+        ->assertSeeLivewire('settings.companion-devices')
         ->assertSee('AI connections')
         ->assertSee('What gets sent')
         ->assertSee('A ChatGPT Plus or Claude Pro subscription does not include API access. Create an API key in the provider\'s developer console.')
-        ->assertSee('Your computer (Keystone Companion)')
-        ->assertSee('Coming soon')
+        ->assertSee('Your computers')
+        ->assertDontSee('Coming soon')
         ->getContent();
 
     $aiConnectionsPos = strpos($html, 'id="ai-connections"');

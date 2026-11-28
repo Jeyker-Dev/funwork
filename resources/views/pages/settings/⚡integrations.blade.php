@@ -129,6 +129,8 @@ new #[Title('Integrations settings')] class extends Component
 
         <livewire:settings.ai-connections />
 
+        <livewire:settings.companion-devices />
+
         <section class="bg-surface-card rounded-2xl border border-ghost shadow-ambient p-6 sm:p-8 flex flex-col gap-6">
             <div class="flex items-start justify-between gap-4">
                 <div>
