@@ -34,7 +34,7 @@ test('dotClassFor and progressBarClassFor map known statuses and fall back clean
         ->and(ProjectStatus::dotClassFor('done'))->toBe('bg-emerald-500')
         ->and(ProjectStatus::dotClassFor('unknown'))->toBe('bg-zinc-400')
         ->and(ProjectStatus::progressBarClassFor('active'))->toBe('bg-brand')
-        ->and(ProjectStatus::progressBarClassFor('planning'))->toBe('bg-brand-glow')
+        ->and(ProjectStatus::progressBarClassFor('planning'))->toBe('bg-brand-glow ring-1 ring-inset ring-brand/40')
         ->and(ProjectStatus::progressBarClassFor('planning'))->not->toContain('orange')
         ->and(ProjectStatus::progressBarClassFor('planning'))->not->toContain('amber')
         ->and(ProjectStatus::progressBarClassFor('on-hold'))->toBe('bg-zinc-400')
