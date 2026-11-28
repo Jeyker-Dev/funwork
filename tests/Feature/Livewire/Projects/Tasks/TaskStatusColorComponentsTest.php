@@ -61,7 +61,8 @@ test('task-more-indicator renders current status color classes for each status',
     Livewire::actingAs($user)
         ->test('projects.tasks.⚡task-more-indicator', ['project' => $project, 'status' => 'Todo'])
         ->assertOk()
-        ->assertSee('border-orange-200 bg-orange-50 hover:bg-orange-200 text-orange-500');
+        ->assertSee(TaskStatus::Todo->badge())
+        ->assertDontSee('orange');
 
     Livewire::actingAs($user)
         ->test('projects.tasks.⚡task-more-indicator', ['project' => $project, 'status' => 'Doing'])
@@ -105,7 +106,8 @@ test('slider-tasks renders current status color classes for each status', functi
     $test = Livewire::actingAs($user)
         ->test('projects.tasks.⚡slider-tasks', ['project' => $project])
         ->assertOk()
-        ->assertSee('bg-orange-400')
+        ->assertSee(TaskStatus::Todo->accent())
+        ->assertDontSee('bg-orange-400')
         ->assertSee('bg-yellow-400')
         ->assertSee('bg-green-400');
 });

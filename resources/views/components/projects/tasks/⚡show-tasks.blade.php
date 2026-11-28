@@ -95,7 +95,7 @@ new class extends Component {
             >
                 <div class="flex items-center justify-between">
                     <div class="flex items-center gap-2">
-                        <flux:badge size="lg" class="uppercase" color="orange">
+                        <flux:badge size="lg" class="uppercase" color="zinc">
                             {{ $task->priority->value }}
                         </flux:badge>
                         @if($task->area)

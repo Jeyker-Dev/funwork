@@ -12,6 +12,8 @@ it('renders markdown and wraps ADR codes, task IDs, and quoted notebook page tit
 
     expect($html)
         ->toContain('data-source-chip')
+        ->toContain('bg-brand-tint text-brand-deep dark:text-accent-content')
+        ->not->toContain('orange')
         ->toContain('>ADR-001</span>')
         ->toContain('>Task #12</span>')
         ->toContain('>#45</span>')

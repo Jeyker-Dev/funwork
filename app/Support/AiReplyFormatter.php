@@ -13,7 +13,7 @@ use Illuminate\Support\HtmlString;
  */
 class AiReplyFormatter
 {
-    private const string CHIP_CLASSES = 'inline-flex items-center px-2 py-0.5 mx-0.5 rounded-full text-xs font-medium bg-brand-tint text-brand-deep dark:text-orange-300 border border-brand/20 align-baseline';
+    private const string CHIP_CLASSES = 'inline-flex items-center px-2 py-0.5 mx-0.5 rounded-full text-xs font-medium bg-brand-tint text-brand-deep dark:text-accent-content border border-brand/20 align-baseline';
 
     private const string REFERENCE_PATTERN = '/(\bADR-\d{1,5}\b|\bTask\s+#\d{1,6}\b|(?<![\w#&])#\d{1,6}\b|"[^"\r\n<>]{2,80}"|“[^”\r\n<>]{2,80}”)/u';
 
