@@ -16,7 +16,7 @@ class BuildNotebookExportAction
     {
         $sections = [
             "# {$notebook->name}",
-            'Generado por FunWork el '.now()->utc()->format('Y-m-d H:i').' UTC.',
+            'Generado por Keystone el '.now()->utc()->format('Y-m-d H:i').' UTC.',
         ];
 
         if (filled($notebook->description)) {

@@ -62,6 +62,7 @@ it('builds system instructions first, rebuilds live project context on each call
 
     expect($firstCall[0]->role)->toBe(AiMessageRole::System)
         ->and($firstCall[0]->content)
+        ->toContain("You are Keystone's project assistant.")
         ->toContain('only from the project context')
         ->toContain('Initial planning task')
         ->and(array_map(fn ($m) => [$m->role, $m->content], array_slice($firstCall, 1)))->toBe([

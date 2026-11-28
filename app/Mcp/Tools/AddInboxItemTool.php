@@ -15,8 +15,8 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('add_inbox_item')]
-#[Description('Capture a quick idea or note into a FunWork project\'s inbox.')]
-class AddInboxItemTool extends FunWorkTool
+#[Description('Capture a quick idea or note into a Keystone project\'s inbox.')]
+class AddInboxItemTool extends KeystoneTool
 {
     protected string $authorizationMessage = 'You are not authorized to add inbox items to this project.';
 

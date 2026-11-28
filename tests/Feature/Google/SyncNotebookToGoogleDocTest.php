@@ -60,7 +60,7 @@ test('the first sync creates a Google Doc with the notebook export', function ()
         ->and($notebook->fresh()->google_doc_synced_at)->not->toBeNull();
 
     Http::assertSent(fn (Request $request) => $request->method() === 'POST'
-        && str_contains($request->body(), '"name":"My Notebook \\u2014 Fun Work (FunWork)"')
+        && str_contains($request->body(), '"name":"My Notebook \\u2014 Fun Work (Keystone)"')
         && str_contains($request->body(), 'Page One')
         && str_contains($request->body(), 'Page content here'));
 });

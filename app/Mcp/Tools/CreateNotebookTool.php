@@ -16,8 +16,8 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('create_notebook')]
-#[Description('Create a new notebook in a FunWork project, optionally assigned to an area.')]
-class CreateNotebookTool extends FunWorkTool
+#[Description('Create a new notebook in a Keystone project, optionally assigned to an area.')]
+class CreateNotebookTool extends KeystoneTool
 {
     protected string $authorizationMessage = 'You are not authorized to create notebooks in this project.';
 

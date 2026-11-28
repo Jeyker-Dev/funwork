@@ -27,10 +27,10 @@ Herramienta: **Stitch** (proyecto `14584368472277721493`). Componentes de UI: Fl
 | Notebooks / editor | "Notebooks - Website Relaunch" y "Notebook Detail - Architecture" | Implementado |
 | Decisions | "Decisions - Website Relaunch" y "Decision Detail - Livewire Single-File Components" | Implementado |
 | Archivos | "Files - Website Relaunch" y "Files - Drag and Drop Upload State" | Implementado |
-| Settings de la cuenta | "Account Settings - FunWork" y "Account Settings - Integrations" | Implementado |
+| Settings de la cuenta | "Account Settings - Keystone" y "Account Settings - Integrations" | Implementado |
 | Settings del proyecto (nueva) | "Project Settings - Website Relaunch" | Implementado |
 | Historial del proyecto (nueva) | "History - Website Relaunch" | Implementado |
-| What's new (nueva) | "What's new in FunWork" | Implementado |
+| What's new (nueva) | "What's new in Keystone" | Implementado |
 
 ## Login: decisiones y ajustes para el código
 
@@ -47,7 +47,7 @@ Diferencias de Stitch que se corrigen en el código:
 - [x] "Ready for QA" e "In progress" se parten en dos líneas: deben ocupar una sola línea.
 - [x] La tarjeta "Review the login redesign" está en Done pero dice "Ready for QA": en Done debe decir "Completed", igual que la otra tarjeta de esa columna.
 - [x] Los avatares del encabezado ("AL", "SK") quedan recortados por la superposición: deben leerse completos.
-- [x] El logo en Stitch es un placeholder: usar el logo real de FunWork, también en modo oscuro.
+- [x] El logo en Stitch es un placeholder: usar el logo real de Keystone, también en modo oscuro.
 - [x] Definir el modo oscuro, que Stitch no tiene: tarjetas con `surface-high` y borde ghost.
 - [x] En mobile se oculta el tablero y queda solo el formulario.
 
@@ -87,9 +87,9 @@ Diferencias de Stitch que se corrigen en el código:
 
 - [x] El encabezado tiene una línea naranja superior: se quita (es un elemento de plantilla).
 - [x] El progreso aparece tres veces (anillo de 60 %, "12 of 20 tasks done" y la barra): queda solo la barra con "12 of 20 tasks done".
-- [x] "8 tasks remaining in active sprint": FunWork no tiene sprints; se quita.
-- [x] La tarjeta "Design guidelines" con foto no existe en FunWork: se quita.
-- [x] "FunWork Studio" al pie del sidebar: se quita, salvo lo que el sidebar ya tiene hoy (Change Log).
+- [x] "8 tasks remaining in active sprint": Keystone no tiene sprints; se quita.
+- [x] La tarjeta "Design guidelines" con foto no existe en Keystone: se quita.
+- [x] "Keystone Studio" al pie del sidebar: se quita, salvo lo que el sidebar ya tiene hoy (Change Log).
 - [x] El ícono del selector de proyecto (cohete) no coincide con el del encabezado: se usa el ícono real del proyecto en los dos lugares.
 - [x] "View all activity" no tiene una página destino: se quita, salvo que exista una.
 - [x] Definir el modo oscuro, mobile (una columna: Today, Areas, Recent activity) y los estados vacíos de cada tarjeta.
@@ -109,7 +109,7 @@ Decisiones:
 Diferencias de Stitch que se corrigen en el código:
 
 - [x] En el sidebar, "Inbox" no aparece como ítem activo en ninguna de las dos pantallas: debe usar el resaltado activo.
-- [x] "FunWork Studio" al pie del sidebar y el cohete del selector de proyecto: igual que en el Home, se quitan o se usa el ícono real.
+- [x] "Keystone Studio" al pie del sidebar y el cohete del selector de proyecto: igual que en el Home, se quitan o se usa el ícono real.
 - [x] Los atajos T, N y D deben funcionar solo dentro del modo "Process", con Escape para cerrar, y nunca mientras se escribe en un campo.
 - [x] Definir el modo oscuro, mobile (el panel de "Process" ocupa casi toda la pantalla y los botones se apilan) y el estado vacío.
 
@@ -167,7 +167,7 @@ Diferencias de Stitch que se corrigen en el código:
 - [x] El índice de páginas lleva números (01–06): se quitan; el orden ya lo da la lista.
 - [x] La página actual del índice no usa el resaltado del sistema: fondo blanco y texto naranja, como el ítem activo del sidebar.
 - [x] El contador dice "2 of 12", pero el índice muestra 6 páginas: el índice lista todas las páginas (con scroll) y el contador coincide con la posición real.
-- [x] "History" al pie de la página: FunWork no tiene historial de versiones; se quita.
+- [x] "History" al pie de la página: Keystone no tiene historial de versiones; se quita.
 - [x] El bloque de código muestra un nombre de archivo y "PHP 8.2" inventados: el bloque renderiza solo lo que trae el markdown.
 - [x] La lista con viñetas aparece sin viñetas: usar los estilos de `.markdown-content`.
 - [x] La etiqueta "Backend" del notebook abierto perdió su punto de color.
@@ -225,19 +225,19 @@ Diferencias de Stitch que se corrigen en el código:
 
 ## Settings de la cuenta: decisiones y ajustes para el código
 
-Diseño aprobado: "Settings que se sienten parte de FunWork". Barra superior propia de la app (logo, campana, avatar), "Back to projects", contenido centrado, navegación lateral con íconos y estado activo, y cada sección en una tarjeta con su propio "Save".
+Diseño aprobado: "Settings que se sienten parte de Keystone". Barra superior propia de la app (logo, campana, avatar), "Back to projects", contenido centrado, navegación lateral con íconos y estado activo, y cada sección en una tarjeta con su propio "Save".
 
 Decisiones:
 
 - **Profile:** avatar con iniciales de respaldo (hoy se ve roto cuando falla el avatar externo), "Upload photo" con vista previa y "Remove", campos en dos columnas y "Saved" junto a "Save".
 - **Danger zone separada:** "Delete account" va como botón secundario con texto rojo; el rojo sólido solo aparece en el modal de confirmación.
-- **Integrations como pieza central:** tarjeta "Connect your AI agent" con la URL real del servidor MCP (`Mcp::web('/mcp/funwork', ...)` en `routes/ai.php`, con el dominio de `APP_URL`), un bloque de configuración para copiar, la tabla de tokens (Name, Last used, Created, Revoke) y la tarjeta de Google Docs.
+- **Integrations como pieza central:** tarjeta "Connect your AI agent" con la URL real del servidor MCP (`Mcp::web('/mcp/keystone', ...)` en `routes/ai.php`, con el dominio de `APP_URL`), un bloque de configuración para copiar, la tabla de tokens (Name, Last used, Created, Revoke) y la tarjeta de Google Docs.
 - **Se mantienen** Security (contraseña y 2FA), Appearance y Notifications con el mismo formato de tarjetas.
 
 Diferencias de Stitch que se corrigen en el código:
 
-- [x] La barra superior agrega enlaces "Account Settings, Security, Billing, Notifications": se quitan; la navegación vive solo en la columna izquierda y FunWork no tiene "Billing".
-- [x] La URL del servidor MCP de Stitch (`https://funwork.test/mcp`) es un ejemplo: se usa la URL real, `/mcp/funwork`.
+- [x] La barra superior agrega enlaces "Account Settings, Security, Billing, Notifications": se quitan; la navegación vive solo en la columna izquierda y Keystone no tiene "Billing".
+- [x] La URL del servidor MCP de Stitch (`https://funwork.test/mcp`) es un ejemplo: se usa la URL real, `/mcp/keystone`.
 - [x] El bloque de configuración se titula "claude_desktop_config.json": usar un título genérico ("MCP client configuration") y verificar que el formato del snippet sea el que aceptan los clientes que usamos (Claude Code, Antigravity).
 - [x] La columna "Action" de la tabla de tokens no necesita título.
 - [x] Definir el modo oscuro y mobile (la navegación lateral pasa a pestañas o a un selector arriba).
@@ -284,7 +284,7 @@ Diferencias de Stitch que se corrigen en el código:
 
 ## What's new (pantalla nueva): decisiones y ajustes para el código
 
-Diseño aprobado: una página de la app, fuera de los proyectos, con las novedades de FunWork para el usuario. Reemplaza el botón "Change Log" del sidebar por "What's new" (ícono sparkle) con un punto naranja de no leído.
+Diseño aprobado: una página de la app, fuera de los proyectos, con las novedades de Keystone para el usuario. Reemplaza el botón "Change Log" del sidebar por "What's new" (ícono sparkle) con un punto naranja de no leído.
 
 Decisiones:
 

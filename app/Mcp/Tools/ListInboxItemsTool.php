@@ -17,8 +17,8 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('list_inbox_items')]
 #[IsReadOnly]
-#[Description('List inbox items captured in a FunWork project, newest first.')]
-class ListInboxItemsTool extends FunWorkTool
+#[Description('List inbox items captured in a Keystone project, newest first.')]
+class ListInboxItemsTool extends KeystoneTool
 {
     protected string $authorizationMessage = 'You are not authorized to access this project.';
 

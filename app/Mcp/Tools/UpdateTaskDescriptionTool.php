@@ -14,8 +14,8 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('update_task_description')]
-#[Description('Replace the description (Markdown brief) of an existing FunWork task.')]
-class UpdateTaskDescriptionTool extends FunWorkTool
+#[Description('Replace the description (Markdown brief) of an existing Keystone task.')]
+class UpdateTaskDescriptionTool extends KeystoneTool
 {
     protected string $authorizationMessage = 'You are not authorized to update this task.';
 

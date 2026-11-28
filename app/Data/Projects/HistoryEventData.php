@@ -35,7 +35,7 @@ readonly class HistoryEventData
             ActivityType::Task => 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400',
             ActivityType::Decision => 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400',
             ActivityType::Notebook => 'bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-400',
-            ActivityType::File => 'bg-orange-50 text-orange-600 dark:bg-orange-950/50 dark:text-orange-400',
+            ActivityType::File => 'bg-brand-tint text-brand-deep dark:text-accent-content',
         };
     }
 }

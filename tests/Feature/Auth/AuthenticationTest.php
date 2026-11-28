@@ -13,6 +13,7 @@ test('login screen shows the workspace board preview', function () {
     $response = $this->get(route('login'));
 
     $response->assertSeeText('Pick up where you left off.')
+        ->assertSeeText('Every project, every agent, one context.')
         ->assertSeeText('Website relaunch')
         ->assertDontSeeText('Create account')
         ->assertDontSeeText('Realtime sync');

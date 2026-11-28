@@ -16,8 +16,8 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('get_project_brief')]
 #[IsReadOnly]
-#[Description('Get a concise Markdown brief of a FunWork project (overview, areas, open tasks, decisions, notebooks, and pending inbox items).')]
-class GetProjectBriefTool extends FunWorkTool
+#[Description('Get a concise Markdown brief of a Keystone project (overview, areas, open tasks, decisions, notebooks, and pending inbox items).')]
+class GetProjectBriefTool extends KeystoneTool
 {
     protected string $authorizationMessage = 'You are not authorized to access this project.';
 

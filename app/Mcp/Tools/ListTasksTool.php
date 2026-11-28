@@ -17,8 +17,8 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('list_tasks')]
-#[Description('List tasks in a FunWork project, optionally filtered by status (Todo, Doing, Done) and area slug.')]
-class ListTasksTool extends FunWorkTool
+#[Description('List tasks in a Keystone project, optionally filtered by status (Todo, Doing, Done) and area slug.')]
+class ListTasksTool extends KeystoneTool
 {
     public const NO_AREA_FILTER = 'none';
 

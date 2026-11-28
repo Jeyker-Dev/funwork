@@ -11,7 +11,7 @@
             <x-app-logo-icon/>
 
             <p class="text-sm text-zinc-500 font-bold">
-                FunWork
+                Keystone
             </p>
         </div>
         <div class="flex flex-col gap-6">

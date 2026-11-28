@@ -315,7 +315,7 @@ new class extends Component
                     {{ __('AI connections') }}
                 </h2>
                 <p class="text-sm text-ink-muted mt-1">
-                    {{ __('Connect your own AI provider API keys to ask questions about your projects inside FunWork.') }}
+                    {{ __('Connect your own AI provider API keys to ask questions about your projects inside Keystone.') }}
                 </p>
             </div>
         </div>
@@ -533,7 +533,7 @@ new class extends Component
             <flux:switch
                 wire:model.live="allowPaidModels"
                 :label="__('Allow paid models when free models fail')"
-                :description="__('Off by default. When on, FunWork appends configured paid models after all free models fail, which spends your OpenRouter credits.')"
+                :description="__('Off by default. When on, Keystone appends configured paid models after all free models fail, which spends your OpenRouter credits.')"
             />
         @endif
 
@@ -571,7 +571,7 @@ new class extends Component
             <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
                     <span class="text-sm font-medium text-ink">
-                        {{ __('Your computer (FunWork Companion)') }}
+                        {{ __('Your computer (Keystone Companion)') }}
                     </span>
                     <flux:badge size="sm" rounded color="zinc">
                         {{ __('Coming soon') }}

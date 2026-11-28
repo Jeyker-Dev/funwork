@@ -66,8 +66,8 @@ test('the integrations page lists only the current user tokens and revokes them'
 });
 
 test('the integrations page displays the Connect your AI agent card with the real MCP server URL, generic MCP client configuration snippet, and token table columns', function () {
-    config(['app.url' => 'https://funwork.example.com']);
-    url()->forceRootUrl('https://funwork.example.com');
+    config(['app.url' => 'https://keystone.example.com']);
+    url()->forceRootUrl('https://keystone.example.com');
 
     $user = User::factory()->create();
     ApiToken::factory()->for($user)->create([
@@ -79,7 +79,7 @@ test('the integrations page displays the Connect your AI agent card with the rea
         ->get(route('integrations.edit'))
         ->assertOk()
         ->assertSee('Connect your AI agent')
-        ->assertSee('https://funwork.example.com/mcp/funwork')
+        ->assertSee('https://keystone.example.com/mcp/keystone')
         ->assertSee('MCP client configuration')
         ->assertDontSee('claude_desktop_config.json')
         ->assertSee('API tokens')
@@ -101,7 +101,8 @@ test('the integrations page displays the Connect your AI agent card with the rea
     expect($headers)->toBe(['Name', 'Last used', 'Created', 'Actions'])
         ->and($xpath->query('//table//thead//th[4]//span[contains(@class, "sr-only")]')->length)->toBe(1)
         ->and($codeText)->toContain('"mcpServers"')
-        ->and($codeText)->toContain('"url": "https://funwork.example.com/mcp/funwork"')
+        ->and($codeText)->toContain('"keystone"')
+        ->and($codeText)->toContain('"url": "https://keystone.example.com/mcp/keystone"')
         ->and($codeText)->toContain('"Authorization": "Bearer YOUR_TOKEN"');
 });
 
@@ -119,7 +120,7 @@ test('a user cannot revoke another user API token', function () {
 });
 
 test('the MCP HTTP endpoint rejects requests without a Bearer token', function () {
-    $this->postJson(route('mcp.funwork'), [
+    $this->postJson(route('mcp.keystone'), [
         'jsonrpc' => '2.0',
         'id' => 1,
         'method' => 'tools/list',
@@ -128,7 +129,7 @@ test('the MCP HTTP endpoint rejects requests without a Bearer token', function (
 
 test('the MCP HTTP endpoint rejects requests with an invalid Bearer token', function () {
     $this->withHeader('Authorization', 'Bearer invalid-token')
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/list',
@@ -141,7 +142,7 @@ test('the MCP HTTP endpoint authenticates a valid Bearer token and records last 
     $created = app(CreateApiTokenAction::class)($user, 'Antigravity CLI');
 
     $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/list',
@@ -165,7 +166,7 @@ test('the MCP HTTP endpoint rejects an expired Bearer token', function () {
     $created->apiToken->update(['expires_at' => now()->subMinute()]);
 
     $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/list',
@@ -180,7 +181,7 @@ test('the MCP HTTP endpoint rejects a revoked Bearer token', function () {
     $created->apiToken->delete();
 
     $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/list',
@@ -198,7 +199,7 @@ test('the MCP HTTP endpoint throttles requests to 60 per minute and returns 429 
         Auth::forgetGuards();
 
         $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-            ->postJson(route('mcp.funwork'), [
+            ->postJson(route('mcp.keystone'), [
                 'jsonrpc' => '2.0',
                 'id' => $attempt,
                 'method' => 'tools/list',
@@ -209,7 +210,7 @@ test('the MCP HTTP endpoint throttles requests to 60 per minute and returns 429 
     Auth::forgetGuards();
 
     $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 61,
             'method' => 'tools/list',
@@ -224,7 +225,7 @@ test('the MCP HTTP endpoint does not rewrite token last_used_at within the same 
     $this->freezeTime();
 
     $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/list',
@@ -237,7 +238,7 @@ test('the MCP HTTP endpoint does not rewrite token last_used_at within the same 
     $this->travel(30)->seconds();
 
     $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 2,
             'method' => 'tools/list',
@@ -255,7 +256,7 @@ test('the MCP HTTP endpoint updates token last_used_at after a minute has passed
     $this->freezeTime();
 
     $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/list',
@@ -267,7 +268,7 @@ test('the MCP HTTP endpoint updates token last_used_at after a minute has passed
     $this->travel(2)->minutes();
 
     $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 2,
             'method' => 'tools/list',
@@ -276,4 +277,48 @@ test('the MCP HTTP endpoint updates token last_used_at after a minute has passed
 
     $secondUsedAt = $created->apiToken->fresh()->last_used_at;
     expect($secondUsedAt->greaterThan($firstUsedAt))->toBeTrue();
+});
+
+test('both /mcp/keystone and the legacy /mcp/funwork alias respond with the same server', function () {
+    $user = User::factory()->create();
+    $created = app(CreateApiTokenAction::class)($user, 'Alias Parity Client');
+
+    $initPayload = [
+        'jsonrpc' => '2.0',
+        'id' => 1,
+        'method' => 'initialize',
+        'params' => [
+            'protocolVersion' => '2025-03-26',
+            'capabilities' => [],
+            'clientInfo' => ['name' => 'test-client', 'version' => '1.0.0'],
+        ],
+    ];
+
+    $keystoneInit = $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
+        ->postJson(route('mcp.keystone'), $initPayload)
+        ->assertSuccessful();
+
+    $aliasInit = $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
+        ->postJson(route('mcp.funwork'), $initPayload)
+        ->assertSuccessful();
+
+    expect($keystoneInit->json('result.serverInfo.name'))->toBe('Keystone MCP Server')
+        ->and($aliasInit->json('result.serverInfo.name'))->toBe('Keystone MCP Server')
+        ->and($aliasInit->json('result.serverInfo'))->toBe($keystoneInit->json('result.serverInfo'));
+
+    $toolsPayload = [
+        'jsonrpc' => '2.0',
+        'id' => 2,
+        'method' => 'tools/list',
+    ];
+
+    $keystoneTools = $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
+        ->postJson('/mcp/keystone', $toolsPayload)
+        ->assertSuccessful();
+
+    $aliasTools = $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
+        ->postJson('/mcp/funwork', $toolsPayload)
+        ->assertSuccessful();
+
+    expect($aliasTools->json('result.tools'))->toBe($keystoneTools->json('result.tools'));
 });

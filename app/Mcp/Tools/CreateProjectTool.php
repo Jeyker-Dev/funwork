@@ -16,8 +16,8 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('create_project')]
-#[Description('Create a new FunWork project with its default areas for the authenticated user.')]
-class CreateProjectTool extends FunWorkTool
+#[Description('Create a new Keystone project with its default areas for the authenticated user.')]
+class CreateProjectTool extends KeystoneTool
 {
     protected string $authorizationMessage = 'You are not authorized to create projects.';
 

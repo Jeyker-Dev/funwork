@@ -3,7 +3,7 @@
 use App\Actions\Auth\CreateApiTokenAction;
 use App\Actions\Projects\CreateDefaultAreasAction;
 use App\Data\Mcp\AddNotebookPageData;
-use App\Mcp\Servers\FunWorkServer;
+use App\Mcp\Servers\KeystoneServer;
 use App\Mcp\Tools\AddNotebookPageTool;
 use App\Mcp\Tools\CreateNotebookTool;
 use App\Mcp\Tools\ReadNotebookTool;
@@ -12,12 +12,12 @@ use App\Models\NotebookPage;
 use App\Models\Project;
 use App\Models\User;
 
-test('FunWorkServer registers create_notebook and add_notebook_page', function () {
+test('KeystoneServer registers create_notebook and add_notebook_page', function () {
     $user = User::factory()->create();
     $created = app(CreateApiTokenAction::class)($user, 'Notebook Client');
 
     $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/list',
@@ -36,7 +36,7 @@ test('create_notebook creates a notebook for the project owner with optional des
     $created = app(CreateApiTokenAction::class)($user, 'Notebook Creator');
 
     $response = $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/call',
@@ -68,7 +68,7 @@ test('create_notebook allows omitting description and area', function () {
     $user = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $user->id]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(CreateNotebookTool::class, [
             'project_id' => $project->id,
             'name' => 'Docs',
@@ -89,7 +89,7 @@ test('create_notebook rejects creating a notebook in another user project', func
     $intruder = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $owner->id]);
 
-    FunWorkServer::actingAs($intruder)
+    KeystoneServer::actingAs($intruder)
         ->tool(CreateNotebookTool::class, [
             'project_id' => $project->id,
             'name' => 'Unauthorized Notebook',
@@ -105,7 +105,7 @@ test('create_notebook rejects an unknown area slug', function () {
     $project = Project::factory()->create(['owner_id' => $user->id]);
     app(CreateDefaultAreasAction::class)($project);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(CreateNotebookTool::class, [
             'project_id' => $project->id,
             'name' => 'Unknown Area Notebook',
@@ -120,7 +120,7 @@ test('create_notebook rejects unauthenticated requests', function () {
     $user = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $user->id]);
 
-    FunWorkServer::tool(CreateNotebookTool::class, [
+    KeystoneServer::tool(CreateNotebookTool::class, [
         'project_id' => $project->id,
         'name' => 'Unauthenticated Notebook',
     ])
@@ -137,7 +137,7 @@ test('create_notebook returns validation errors for missing or invalid fields', 
         $arguments['project_id'] = $project->id;
     }
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(CreateNotebookTool::class, $arguments)
         ->assertHasErrors();
 
@@ -158,7 +158,7 @@ test('add_notebook_page appends Markdown pages with sequential order for the own
         'name' => 'Docs',
     ]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(AddNotebookPageTool::class, [
             'notebook_id' => $notebook->id,
             'title' => 'Vision',
@@ -168,7 +168,7 @@ test('add_notebook_page appends Markdown pages with sequential order for the own
         ->assertName('add_notebook_page')
         ->assertSee(['Vision', '# Product Vision', 'Build a clean workspace.']);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(AddNotebookPageTool::class, [
             'notebook_id' => $notebook->id,
             'title' => 'Scope',
@@ -191,7 +191,7 @@ test('add_notebook_page appends Markdown pages with sequential order for the own
             'body' => '- Item 1',
         ]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(ReadNotebookTool::class, [
             'notebook_id' => $notebook->id,
         ])
@@ -208,7 +208,7 @@ test('add_notebook_page rejects adding a page to another user notebook', functio
         'created_by' => $owner->id,
     ]);
 
-    FunWorkServer::actingAs($intruder)
+    KeystoneServer::actingAs($intruder)
         ->tool(AddNotebookPageTool::class, [
             'notebook_id' => $notebook->id,
             'title' => 'Intruder Page',
@@ -227,7 +227,7 @@ test('add_notebook_page rejects unauthenticated requests', function () {
         'created_by' => $owner->id,
     ]);
 
-    FunWorkServer::tool(AddNotebookPageTool::class, [
+    KeystoneServer::tool(AddNotebookPageTool::class, [
         'notebook_id' => $notebook->id,
         'title' => 'Unauthenticated Page',
         'body' => 'Body',
@@ -249,7 +249,7 @@ test('add_notebook_page returns validation errors for missing or invalid fields'
         $arguments['notebook_id'] = $notebook->id;
     }
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(AddNotebookPageTool::class, $arguments)
         ->assertHasErrors();
 

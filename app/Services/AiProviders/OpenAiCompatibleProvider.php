@@ -60,7 +60,7 @@ final class OpenAiCompatibleProvider implements AiProviderContract
         ];
 
         if ($connection->provider->isOpenRouter()) {
-            $appName = (string) config('app.name', 'FunWork');
+            $appName = (string) config('app.name', 'Keystone');
             $appUrl = (string) config('app.url', '');
 
             if ($appName !== '') {

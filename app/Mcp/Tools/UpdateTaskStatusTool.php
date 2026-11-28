@@ -15,8 +15,8 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('update_task_status')]
-#[Description('Update the status of a FunWork task (Todo, Doing, or Done).')]
-class UpdateTaskStatusTool extends FunWorkTool
+#[Description('Update the status of a Keystone task (Todo, Doing, or Done).')]
+class UpdateTaskStatusTool extends KeystoneTool
 {
     protected string $authorizationMessage = 'You are not authorized to update this task.';
 

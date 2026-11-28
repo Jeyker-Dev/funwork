@@ -10,7 +10,7 @@ use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 
-abstract class FunWorkTool extends Tool
+abstract class KeystoneTool extends Tool
 {
     /**
      * The tool authorization error message.

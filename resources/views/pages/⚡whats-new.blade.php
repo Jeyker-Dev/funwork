@@ -48,10 +48,10 @@ class extends Component
 
     <header class="space-y-2">
         <h1 class="font-headline font-bold text-2xl sm:text-3xl tracking-tight text-ink">
-            {{ __("What's new in FunWork") }}
+            {{ __("What's new in Keystone") }}
         </h1>
         <p class="text-sm sm:text-base text-ink-muted">
-            {{ __('Updates and improvements to the app.') }}
+            {{ __('Every project, every agent, one context. Updates and improvements to the app.') }}
         </p>
     </header>
 

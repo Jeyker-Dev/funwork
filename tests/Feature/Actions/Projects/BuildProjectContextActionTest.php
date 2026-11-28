@@ -21,7 +21,7 @@ test('builds complete project context markdown with sections in order and exclud
 
     $project = Project::factory()->create([
         'owner_id' => $owner->id,
-        'name' => 'FunWork Hub',
+        'name' => 'Keystone Hub',
         'description' => 'Central context hub for personal projects.',
         'type' => 'programming',
         'status' => 'active',
@@ -154,7 +154,7 @@ test('builds complete project context markdown with sections in order and exclud
     $markdown = app(BuildProjectContextAction::class)($project, $owner);
 
     expect($markdown)
-        ->toContain('# FunWork Hub')
+        ->toContain('# Keystone Hub')
         ->toContain('Central context hub for personal projects.')
         ->toContain('Type: programming')
         ->toContain('Status: active')
@@ -194,7 +194,7 @@ test('builds complete project context markdown with sections in order and exclud
         ->not->toContain('Secret other user idea');
 
     $sectionPositions = [
-        strpos($markdown, '# FunWork Hub'),
+        strpos($markdown, '# Keystone Hub'),
         strpos($markdown, '## Areas'),
         strpos($markdown, '## Open Tasks'),
         strpos($markdown, '### Todo'),

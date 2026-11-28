@@ -78,7 +78,7 @@ class extends Component
                                 <flux:icon.pencil-square class="size-4.5" />
                             </div>
                             <h3 class="font-headline font-semibold text-base text-ink mt-3 mb-1">
-                                {{ __('Write in FunWork') }}
+                                {{ __('Write in Keystone') }}
                             </h3>
                             <p class="text-xs text-ink-muted leading-relaxed">
                                 {{ __('Create a notebook and start writing pages.') }}

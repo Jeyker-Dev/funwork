@@ -16,8 +16,8 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('add_notebook_page')]
-#[Description('Add a new Markdown page (title and body) to an existing FunWork notebook.')]
-class AddNotebookPageTool extends FunWorkTool
+#[Description('Add a new Markdown page (title and body) to an existing Keystone notebook.')]
+class AddNotebookPageTool extends KeystoneTool
 {
     protected string $authorizationMessage = 'You are not authorized to add pages to this notebook.';
 

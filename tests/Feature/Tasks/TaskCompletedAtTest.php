@@ -3,7 +3,7 @@
 use App\Actions\Tasks\MoveTaskAction;
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
-use App\Mcp\Servers\FunWorkServer;
+use App\Mcp\Servers\KeystoneServer;
 use App\Mcp\Tools\UpdateTaskStatusTool;
 use App\Models\Project;
 use App\Models\Task;
@@ -138,7 +138,7 @@ it('sets and clears completed_at via board drag, detail panel, and mcp tool', fu
 
     // MCP update_task_status to Done
     Carbon::setTestNow('2026-11-22 19:00:00');
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(UpdateTaskStatusTool::class, [
             'task_id' => $task->id,
             'status' => TaskStatus::Done->value,
@@ -148,7 +148,7 @@ it('sets and clears completed_at via board drag, detail panel, and mcp tool', fu
     expect($task->fresh()->completed_at?->toDateTimeString())->toBe('2026-11-22 19:00:00');
 
     // MCP update_task_status back to Doing
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(UpdateTaskStatusTool::class, [
             'task_id' => $task->id,
             'status' => TaskStatus::Doing->value,

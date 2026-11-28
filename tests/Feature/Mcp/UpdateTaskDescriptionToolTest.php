@@ -2,7 +2,7 @@
 
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
-use App\Mcp\Servers\FunWorkServer;
+use App\Mcp\Servers\KeystoneServer;
 use App\Mcp\Tools\UpdateTaskDescriptionTool;
 use App\Models\Project;
 use App\Models\Task;
@@ -20,7 +20,7 @@ test('update_task_description updates the description for the project owner', fu
 
     $newDescription = "# Technical Brief\n\n- Criterion 1\n- Criterion 2";
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(UpdateTaskDescriptionTool::class, [
             'task_id' => $task->id,
             'description' => $newDescription,
@@ -42,7 +42,7 @@ test('update_task_description rejects unauthenticated requests', function () {
         'description' => 'Original description',
     ]);
 
-    FunWorkServer::tool(UpdateTaskDescriptionTool::class, [
+    KeystoneServer::tool(UpdateTaskDescriptionTool::class, [
         'task_id' => $task->id,
         'description' => 'Updated without auth',
     ])
@@ -54,7 +54,7 @@ test('update_task_description rejects unauthenticated requests', function () {
 test('update_task_description returns Task not found when task does not exist', function () {
     $user = User::factory()->create();
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(UpdateTaskDescriptionTool::class, [
             'task_id' => 999999,
             'description' => 'Updated description',
@@ -72,7 +72,7 @@ test('update_task_description rejects updating a task owned by another user and 
         'description' => 'Original description',
     ]);
 
-    FunWorkServer::actingAs($userB)
+    KeystoneServer::actingAs($userB)
         ->tool(UpdateTaskDescriptionTool::class, [
             'task_id' => $task->id,
             'description' => 'Hacked description',
@@ -90,13 +90,13 @@ test('update_task_description rejects a missing or empty description', function 
         'description' => 'Original description',
     ]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(UpdateTaskDescriptionTool::class, [
             'task_id' => $task->id,
         ])
         ->assertHasErrors();
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(UpdateTaskDescriptionTool::class, [
             'task_id' => $task->id,
             'description' => '',
@@ -114,7 +114,7 @@ test('update_task_description rejects a description over the max length', functi
         'description' => 'Original description',
     ]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(UpdateTaskDescriptionTool::class, [
             'task_id' => $task->id,
             'description' => str_repeat('a', Task::MAX_DESCRIPTION_LENGTH + 1),

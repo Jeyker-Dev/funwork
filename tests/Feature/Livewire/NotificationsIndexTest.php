@@ -19,7 +19,7 @@ it('displays digest sections with deep links to tasks and project inbox', functi
     $this->travelTo(Carbon::parse('2026-11-17 08:00:00', 'UTC'));
 
     $user = User::factory()->create(['timezone' => 'UTC']);
-    $project = Project::factory()->create(['owner_id' => $user->id, 'name' => 'FunWork']);
+    $project = Project::factory()->create(['owner_id' => $user->id, 'name' => 'Keystone']);
 
     $task = Task::factory()->create([
         'project_id' => $project->id,

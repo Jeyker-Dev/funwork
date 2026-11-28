@@ -5,18 +5,18 @@ use App\Actions\Projects\CreateDefaultAreasAction;
 use App\Data\Mcp\AddTasksData;
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
-use App\Mcp\Servers\FunWorkServer;
+use App\Mcp\Servers\KeystoneServer;
 use App\Mcp\Tools\AddTasksTool;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\User;
 
-test('FunWorkServer registers add_tasks', function () {
+test('KeystoneServer registers add_tasks', function () {
     $user = User::factory()->create();
     $created = app(CreateApiTokenAction::class)($user, 'Batch Tasks Client');
 
     $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/list',
@@ -39,7 +39,7 @@ test('add_tasks creates all tasks in one transaction with sequential positions a
     $created = app(CreateApiTokenAction::class)($user, 'Batch Tasks Writer');
 
     $response = $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), [
+        ->postJson(route('mcp.keystone'), [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'tools/call',
@@ -104,7 +104,7 @@ test('add_tasks creates none when any task in the batch is invalid', function (a
     $user = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $user->id]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(AddTasksTool::class, [
             'project_id' => $project->id,
             'tasks' => [
@@ -131,7 +131,7 @@ test('add_tasks rejects an empty task list', function () {
     $user = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $user->id]);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(AddTasksTool::class, [
             'project_id' => $project->id,
             'tasks' => [],
@@ -153,7 +153,7 @@ test('add_tasks respects the maximum tasks per call limit', function () {
         range(1, AddTasksData::MAX_TASKS_PER_CALL + 1),
     );
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(AddTasksTool::class, [
             'project_id' => $project->id,
             'tasks' => $tooManyTasks,
@@ -164,7 +164,7 @@ test('add_tasks respects the maximum tasks per call limit', function () {
 
     $maxAllowedTasks = array_slice($tooManyTasks, 0, AddTasksData::MAX_TASKS_PER_CALL);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(AddTasksTool::class, [
             'project_id' => $project->id,
             'tasks' => $maxAllowedTasks,
@@ -179,7 +179,7 @@ test('add_tasks rejects an unknown area slug and creates no tasks', function () 
     $project = Project::factory()->create(['owner_id' => $user->id]);
     app(CreateDefaultAreasAction::class)($project);
 
-    FunWorkServer::actingAs($user)
+    KeystoneServer::actingAs($user)
         ->tool(AddTasksTool::class, [
             'project_id' => $project->id,
             'tasks' => [
@@ -205,7 +205,7 @@ test('add_tasks rejects creating tasks in another user project', function () {
     $intruder = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $owner->id]);
 
-    FunWorkServer::actingAs($intruder)
+    KeystoneServer::actingAs($intruder)
         ->tool(AddTasksTool::class, [
             'project_id' => $project->id,
             'tasks' => [
@@ -225,7 +225,7 @@ test('add_tasks rejects unauthenticated requests', function () {
     $owner = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $owner->id]);
 
-    FunWorkServer::tool(AddTasksTool::class, [
+    KeystoneServer::tool(AddTasksTool::class, [
         'project_id' => $project->id,
         'tasks' => [
             [
