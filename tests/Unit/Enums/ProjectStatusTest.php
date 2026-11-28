@@ -27,12 +27,16 @@ test('labelFor formats known statuses and falls back to headline or Unknown', fu
 
 test('dotClassFor and progressBarClassFor map known statuses and fall back cleanly', function () {
     expect(ProjectStatus::dotClassFor('active'))->toBe('bg-brand')
-        ->and(ProjectStatus::dotClassFor('planning'))->toBe('bg-amber-500')
+        ->and(ProjectStatus::dotClassFor('planning'))->toBe('bg-zinc-500 dark:bg-zinc-400')
+        ->and(ProjectStatus::dotClassFor('planning'))->not->toContain('orange')
+        ->and(ProjectStatus::dotClassFor('planning'))->not->toContain('amber')
         ->and(ProjectStatus::dotClassFor('on-hold'))->toBe('bg-zinc-400')
         ->and(ProjectStatus::dotClassFor('done'))->toBe('bg-emerald-500')
         ->and(ProjectStatus::dotClassFor('unknown'))->toBe('bg-zinc-400')
         ->and(ProjectStatus::progressBarClassFor('active'))->toBe('bg-brand')
-        ->and(ProjectStatus::progressBarClassFor('planning'))->toBe('bg-amber-500')
+        ->and(ProjectStatus::progressBarClassFor('planning'))->toBe('bg-zinc-500 dark:bg-zinc-400')
+        ->and(ProjectStatus::progressBarClassFor('planning'))->not->toContain('orange')
+        ->and(ProjectStatus::progressBarClassFor('planning'))->not->toContain('amber')
         ->and(ProjectStatus::progressBarClassFor('on-hold'))->toBe('bg-zinc-400')
         ->and(ProjectStatus::progressBarClassFor('completed'))->toBe('bg-emerald-500')
         ->and(ProjectStatus::progressBarClassFor(null))->toBe('bg-brand');
