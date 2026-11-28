@@ -1,6 +1,7 @@
 <?php
 
 use App\Exceptions\BusinessRuleException;
+use App\Http\Middleware\ForceJsonResponse;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -15,6 +16,10 @@ return Application::configure(basePath: dirname(__DIR__))
         then: function (): void {
             Route::middleware(SubstituteBindings::class)
                 ->group(__DIR__.'/../routes/webhooks.php');
+
+            Route::prefix('api/companion')
+                ->middleware([ForceJsonResponse::class, SubstituteBindings::class])
+                ->group(__DIR__.'/../routes/companion.php');
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {

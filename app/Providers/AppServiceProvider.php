@@ -3,9 +3,14 @@
 namespace App\Providers;
 
 use App\Actions\AiConversations\SendAiMessageAction;
+use App\Actions\Companion\PollCompanionPairingAction;
+use App\Actions\Companion\StartCompanionPairingAction;
 use App\Contracts\RepositoryDocsSource;
+use App\Models\CompanionDevice;
+use App\Models\CompanionPairing;
 use App\Models\RepositoryConnection;
 use App\Models\User;
+use App\Policies\CompanionDevicePolicy;
 use App\Policies\RepositoryConnectionPolicy;
 use App\Services\AiProviders\AiProviderResolver;
 use App\Services\GitHub\GitHubTokenDocsSource;
@@ -38,6 +43,7 @@ class AppServiceProvider extends ServiceProvider
         $this->configureDefaults();
         $this->configureRateLimiting();
         Gate::policy(RepositoryConnection::class, RepositoryConnectionPolicy::class);
+        Gate::policy(CompanionDevice::class, CompanionDevicePolicy::class);
     }
 
     private function configureRateLimiting(): void
@@ -54,6 +60,21 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for(SendAiMessageAction::RATE_LIMITER_NAME, function (User $user): Limit {
             return Limit::perHour(SendAiMessageAction::MAX_MESSAGES_PER_HOUR)
                 ->by('ai-messages:'.$user->getKey());
+        });
+
+        RateLimiter::for(StartCompanionPairingAction::RATE_LIMITER_NAME, function (Request $request): Limit {
+            return Limit::perMinute(StartCompanionPairingAction::MAX_ATTEMPTS_PER_MINUTE)
+                ->by('companion-pairing-start:'.(string) $request->ip());
+        });
+
+        RateLimiter::for(PollCompanionPairingAction::RATE_LIMITER_NAME, function (Request $request): Limit {
+            $deviceCode = $request->input('device_code');
+            $key = is_string($deviceCode) && trim($deviceCode) !== ''
+                ? CompanionPairing::hashDeviceCode(trim($deviceCode))
+                : (string) $request->ip();
+
+            return Limit::perMinute(PollCompanionPairingAction::MAX_ATTEMPTS_PER_MINUTE)
+                ->by('companion-pairing-poll:'.$key);
         });
     }
 
