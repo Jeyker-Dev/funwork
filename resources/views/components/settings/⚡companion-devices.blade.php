@@ -16,8 +16,9 @@ use Livewire\Component;
 
 new class extends Component
 {
-    // TODO(T4): Replace with the final release installer URL once keystone-companion ships.
-    public const string INSTALL_COMMAND = 'curl -fsSL https://keystone.app/companion/install.sh | sh';
+    public const string COMPANION_REPOSITORY = 'Jeyker-Dev/keystone-companion';
+
+    public const string INSTALL_COMMAND = 'curl -fsSL https://github.com/'.self::COMPANION_REPOSITORY.'/releases/latest/download/keystone-companion -o ~/.local/bin/keystone-companion && chmod +x ~/.local/bin/keystone-companion';
 
     public const string PAIR_COMMAND = 'keystone-companion pair';
 
