@@ -88,6 +88,11 @@ class CompanionPairing extends Model
         return hash('sha256', $plainDeviceCode);
     }
 
+    public function platformLabel(): string
+    {
+        return CompanionDevice::formatPlatform($this->platform);
+    }
+
     public function isExpired(): bool
     {
         return $this->expires_at->isPast();

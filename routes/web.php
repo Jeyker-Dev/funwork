@@ -86,8 +86,7 @@ Route::middleware(['auth', 'verified', RememberLastVisitedProject::class])->grou
         ->name('project.notebooks.pages.edit');
 });
 
-// Placeholder route for companion pairing approval; T3 replaces this with the Livewire page.
-Route::get('/companion/pair', static fn () => response('Companion pairing approval.'))
+Route::livewire('/companion/pair', 'pages::companion.pair')
     ->middleware(['auth', 'verified'])
     ->name('companion.pair');
 

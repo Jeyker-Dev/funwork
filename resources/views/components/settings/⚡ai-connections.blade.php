@@ -560,30 +560,6 @@ new class extends Component
         />
     </div>
 
-    <div
-        aria-disabled="true"
-        class="rounded-xl border border-ghost bg-surface-low/50 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 opacity-75 select-none"
-    >
-        <div class="flex items-start sm:items-center gap-3 min-w-0">
-            <div class="size-9 rounded-lg bg-surface-card border border-ghost flex items-center justify-center text-ink-muted shrink-0">
-                <flux:icon.computer-desktop class="size-5" aria-hidden="true" />
-            </div>
-            <div class="min-w-0">
-                <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-sm font-medium text-ink">
-                        {{ __('Your computer (Keystone Companion)') }}
-                    </span>
-                    <flux:badge size="sm" rounded color="zinc">
-                        {{ __('Coming soon') }}
-                    </flux:badge>
-                </div>
-                <p class="text-xs text-ink-muted mt-0.5">
-                    {{ __('Connect your local machine to use your Claude Code, Codex, or Gemini CLI subscription.') }}
-                </p>
-            </div>
-        </div>
-    </div>
-
     <flux:modal name="confirm-remove-ai-connection" class="w-[calc(100vw-2rem)] max-w-md">
         <div class="space-y-6">
             <div>

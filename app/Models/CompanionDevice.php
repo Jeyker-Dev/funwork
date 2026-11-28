@@ -85,6 +85,21 @@ class CompanionDevice extends Model
         return hash('sha256', $plainTextToken);
     }
 
+    public static function formatPlatform(string $platform): string
+    {
+        return match (strtolower(trim($platform))) {
+            'darwin', 'macos' => 'macOS',
+            'linux' => 'Linux',
+            'windows', 'win32' => 'Windows',
+            default => $platform,
+        };
+    }
+
+    public function platformLabel(): string
+    {
+        return self::formatPlatform($this->platform);
+    }
+
     public function isRevoked(): bool
     {
         return $this->revoked_at !== null;
