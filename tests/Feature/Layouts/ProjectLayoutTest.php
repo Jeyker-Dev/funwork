@@ -62,13 +62,14 @@ test('all project screens render the updated sidebar and top bar without missing
         ->and(substr_count($header->textContent, 'Alpha Launch'))->toBe(1);
 
     $sidebarLinks = $xpath->query('//a[@data-flux-sidebar-item]');
-    expect($sidebarLinks->length)->toBe(9);
+    expect($sidebarLinks->length)->toBe(10);
 })->with([
     'home' => 'projects.show',
     'inbox' => 'project.inbox',
     'tasks' => 'project.tasks',
     'notebooks' => 'project.notebooks',
     'decisions' => 'project.decisions',
+    'ask' => 'project.ask',
     'history' => 'project.history',
     'files' => 'project.files',
     'settings' => 'project.settings',
@@ -134,6 +135,7 @@ test('top bar search renders on tasks and is hidden on notebooks, notebook edito
         route('project.notebooks', $project),
         route('project.notebooks.pages.edit', [$project, $notebook, $page]),
         route('project.decisions', $project),
+        route('project.ask', $project),
         route('project.history', $project),
         route('project.inbox', $project),
         route('project.files', $project),
