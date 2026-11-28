@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-28
+
+- **Ask the Brain** (`AiConnection`, `AiProvider`, `AiConversation`, `AiMessage`, `GenerateAiReplyJob`, `settings.ai-connections`, `pages::projects.ask`, commits `a54802d`, `bc2645b`, `3ddaa11`, `8563e24`, `39ad9e8`):
+  - Nueva tarjeta **AI connections** en `Settings → Integrations` para que cada usuario conecte sus propias API keys (OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter, OpenCode o Custom compatible con OpenAI), marcando una conexión por defecto; las llaves se almacenan cifradas con el cast `encrypted`, se muestran enmascaradas (`••••` + últimos 4 caracteres) y nunca se devuelven al navegador ni a logs. OpenRouter limita las peticiones a modelos `:free` por defecto e incluye un interruptor por conexión (apagado por defecto) para habilitar fallback pago.
+  - Nuevo puerto `App\Contracts\AiProvider` con adaptadores `OpenAiCompatibleProvider` y `AnthropicProvider` (`AiProviderResolver` + `FakeAiProvider` para tests) y mapeo explícito de errores `401`/`402`/`429`/timeout/`5xx` a excepciones de negocio con mensajes seguros para el usuario.
+  - Nuevo chat **Ask** por proyecto (`/projects/{project}/ask/{conversation?}`, enlace en barra lateral con ícono `sparkles`) con historial guardado por usuario y proyecto, renombrado inline, borrado con confirmación, cajón lateral en mobile, preguntas de ejemplo en chats vacíos, formato Markdown con chips para referencias (`ADR-###`, tareas y títulos citados), copia al portapapeles, reintento ante fallos y respuestas en segundo plano (`GenerateAiReplyJob` + `wire:poll.2s` solo mientras hay una respuesta pendiente) fundamentadas en el contexto vivo del proyecto (`BuildProjectContextAction`).
+
 ## 2026-11-27
 
 - Rebrand visual de nivel 1 a **Keystone** ("Every project, every agent, one context.") con paleta cobalto (`#2B59C3` en claro, `blue-400` en oscuro; `resources/css/app.css`, `DESIGN.md`, `resources/views/*`, `app/Data/Projects/HistoryEventData.php`, manteniendo intactos los colores semánticos de `TaskStatus` y `TaskPriority`).

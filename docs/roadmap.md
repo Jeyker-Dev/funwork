@@ -54,6 +54,7 @@ Avance: **completada** — API tokens personales (SHA-256) en Settings → Integ
 ## Fase 4 — Brain, notebooks y diseño
 
 - Módulo **Brain / Decisiones**: completado — ADRs por proyecto con numeración correlativa (`ADR-001`), estados (`Proposed`, `Accepted`, `Rejected`, `Superseded`), renderizado seguro de Markdown, aislamiento por propietario y herramientas MCP `list_decisions` / `log_decision` (el futuro "NotebookLM interno" queda como siguiente paso).
+- **Ask the Brain** (Brain nivel 3, v1): completado — chat por proyecto con conversaciones guardadas, BYOK cifrado por usuario en `Settings → Integrations`, puerto `AiProvider` (`OpenAiCompatibleProvider` + `AnthropicProvider`), OpenRouter `:free` por defecto, respuestas en segundo plano y contexto vivo del proyecto vía `BuildProjectContextAction` (quedan para etapas posteriores companion local `#16`, tareas propuestas desde respuestas y streaming).
 - Editor Markdown para las páginas de los notebooks: completado — vista previa server-rendered (`Write` / `Preview`) con `App\Support\Markdown::toHtml()` manteniendo Markdown crudo en `content['body']`.
 - Módulo **Diseño**: links de Stitch y `DESIGN.md` por pantalla.
 - Captura rápida global (atajo de teclado → inbox de cualquier proyecto).

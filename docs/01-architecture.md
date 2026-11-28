@@ -45,16 +45,16 @@
 | Páginas | `resources/views/pages/**/⚡*.blade.php` | Componentes SFC que orquestan cada vista. |
 | Componentes | `resources/views/components/projects/**` | UI reutilizable por módulo. |
 | Form Objects | `app/Livewire/Forms` | Validación y persistencia de formularios. |
-| Actions | `app/Actions` (`Auth`, `Files`, `Fortify`, `Notebooks`, `Projects`, `RepositoryConnections`, `Tasks`) | Lógica de negocio reutilizable. |
-| Jobs / Notifications | `app/Jobs`, `app/Notifications` | Trabajo asíncrono y avisos al usuario. |
-| Modelos | `app/Models` | `Project`, `Area`, `Task`, `InboxItem`, `Notebook`, `NotebookPage`, `RepositoryConnection`, `Folder`, `ProjectFile`, `GoogleAccount`, `ApiToken`, `User`. |
+| Actions | `app/Actions` (`AiConnections`, `AiConversations`, `Auth`, `Files`, `Fortify`, `Notebooks`, `Projects`, `RepositoryConnections`, `Tasks`) | Lógica de negocio reutilizable. |
+| Jobs / Notifications | `app/Jobs`, `app/Notifications` | Trabajo asíncrono (`GenerateAiReplyJob`, `SyncNotebookToGoogleDocJob`, `SyncRepositoryDocsJob`) y avisos al usuario. |
+| Modelos | `app/Models` | `Project`, `Area`, `Task`, `InboxItem`, `Notebook`, `NotebookPage`, `Decision`, `RepositoryConnection`, `Folder`, `ProjectFile`, `GoogleAccount`, `ApiToken`, `AiConnection`, `AiConversation`, `AiMessage`, `User`. |
 
 ## Convenciones críticas
 
 - Los componentes Livewire se crean **siempre** con `php artisan make:livewire`, nunca a mano.
 - No usar `Livewire\Volt\Volt`; en tests usar `Livewire::test()` / `Livewire::actingAs()`.
 - La lógica de negocio va en Actions o Form Objects, no en las vistas (skill `laravel-conventions`).
-- Autorización: todas las rutas `/projects/{project}/*`, componentes Livewire, Form Objects, Actions y herramientas MCP verifican propiedad mediante Policies en `app/Policies` (`ProjectPolicy`, `TaskPolicy`, `NotebookPolicy`, `NotebookPagePolicy`, `RepositoryConnectionPolicy`, `FolderPolicy`, `ProjectFilePolicy`, `InboxItemPolicy`).
+- Autorización: todas las rutas `/projects/{project}/*`, componentes Livewire, Form Objects, Actions y herramientas MCP verifican propiedad mediante Policies en `app/Policies` (`ProjectPolicy`, `TaskPolicy`, `NotebookPolicy`, `NotebookPagePolicy`, `DecisionPolicy`, `RepositoryConnectionPolicy`, `FolderPolicy`, `ProjectFilePolicy`, `InboxItemPolicy`, `AiConnectionPolicy`, `AiConversationPolicy`).
 
 ## Mapa de rutas
 
@@ -68,6 +68,7 @@
 | `/projects/{project}/notebooks/{notebook}/pages/{page}/edit` | editor de páginas |
 | `/projects/{project}/files` | `pages::projects.files.index` |
 | `/projects/{project}/files/{projectFile}/preview` | `ProjectFilePreviewController` |
+| `/projects/{project}/ask/{conversation?}` | `pages::projects.ask` |
 | `POST /mcp/keystone` (alias `/mcp/funwork`) | `KeystoneServer` (autenticado con `Bearer` token vía `AuthenticateMcpWithApiToken`) |
 
 ## Decisiones
