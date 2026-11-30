@@ -129,6 +129,11 @@ class Project extends Model
         return $this->hasMany(AiConversation::class, 'project_id');
     }
 
+    public function agentRuns(): HasMany
+    {
+        return $this->hasMany(AgentRun::class, 'project_id');
+    }
+
     /**
      * @param  Builder<Project>  $query
      * @return Builder<Project>

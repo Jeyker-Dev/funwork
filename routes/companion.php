@@ -1,14 +1,20 @@
 <?php
 
+use App\Actions\Companion\AppendAgentRunEventsAction;
 use App\Actions\Companion\PollCompanionPairingAction;
 use App\Actions\Companion\RecordCompanionHeartbeatAction;
 use App\Actions\Companion\StartCompanionPairingAction;
+use App\Http\Controllers\Companion\AppendAgentRunEventsController;
 use App\Http\Controllers\Companion\ClaimCompanionJobController;
 use App\Http\Controllers\Companion\CompanionHeartbeatController;
 use App\Http\Controllers\Companion\CompanionMeController;
 use App\Http\Controllers\Companion\CompleteCompanionJobController;
 use App\Http\Controllers\Companion\FailCompanionJobController;
+use App\Http\Controllers\Companion\FetchAgentRunDecisionsController;
+use App\Http\Controllers\Companion\FinishAgentRunController;
 use App\Http\Controllers\Companion\PollCompanionPairingController;
+use App\Http\Controllers\Companion\ReportAgentRunPermissionController;
+use App\Http\Controllers\Companion\ShowAgentRunController;
 use App\Http\Controllers\Companion\StartCompanionPairingController;
 use App\Http\Middleware\AuthenticateCompanionDevice;
 use Illuminate\Support\Facades\Route;
@@ -41,4 +47,26 @@ Route::middleware(AuthenticateCompanionDevice::class)->group(function (): void {
     Route::post('/jobs/{job}/fail', FailCompanionJobController::class)
         ->whereNumber('job')
         ->name('companion.jobs.fail');
+
+    Route::middleware('throttle:'.AppendAgentRunEventsAction::RATE_LIMITER_NAME)->group(function (): void {
+        Route::get('/runs/{run}', ShowAgentRunController::class)
+            ->whereNumber('run')
+            ->name('companion.runs.show');
+
+        Route::post('/runs/{run}/events', AppendAgentRunEventsController::class)
+            ->whereNumber('run')
+            ->name('companion.runs.events.store');
+
+        Route::post('/runs/{run}/permissions', ReportAgentRunPermissionController::class)
+            ->whereNumber('run')
+            ->name('companion.runs.permissions.store');
+
+        Route::get('/runs/{run}/permissions/decisions', FetchAgentRunDecisionsController::class)
+            ->whereNumber('run')
+            ->name('companion.runs.permissions.decisions');
+
+        Route::post('/runs/{run}/finish', FinishAgentRunController::class)
+            ->whereNumber('run')
+            ->name('companion.runs.finish');
+    });
 });

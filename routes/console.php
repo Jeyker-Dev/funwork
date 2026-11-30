@@ -1,5 +1,6 @@
 <?php
 
+use App\Console\Commands\ExpireAgentRunsCommand;
 use App\Console\Commands\ExpireCompanionJobsCommand;
 use App\Console\Commands\SendDailyDigestCommand;
 use Illuminate\Foundation\Inspiring;
@@ -12,3 +13,4 @@ Artisan::command('inspire', function () {
 
 Schedule::command(SendDailyDigestCommand::class)->hourly();
 Schedule::command(ExpireCompanionJobsCommand::class)->everyMinute();
+Schedule::command(ExpireAgentRunsCommand::class)->everyMinute();

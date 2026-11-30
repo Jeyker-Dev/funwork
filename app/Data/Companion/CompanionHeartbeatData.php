@@ -10,11 +10,15 @@ readonly class CompanionHeartbeatData
 
     public const int MAX_AGENT_VERSION_LENGTH = 60;
 
+    public const int MAX_LINKED_PROJECT_IDS = 200;
+
     /**
      * @param  list<array{name: string, version: string}>  $agents
+     * @param  list<int>|null  $linkedProjectIds
      */
     public function __construct(
         public string $companionVersion,
         public array $agents,
+        public ?array $linkedProjectIds = null,
     ) {}
 }

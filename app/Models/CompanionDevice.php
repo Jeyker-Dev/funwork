@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\CompanionAgentCli;
 use Database\Factories\CompanionDeviceFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -18,6 +19,7 @@ use Illuminate\Support\Str;
     'platform',
     'companion_version',
     'agents',
+    'linked_project_ids',
     'token_hash',
     'last_seen_at',
     'revoked_at',
@@ -43,6 +45,7 @@ class CompanionDevice extends Model
     {
         return [
             'agents' => 'array',
+            'linked_project_ids' => 'array',
             'last_seen_at' => 'datetime',
             'revoked_at' => 'datetime',
         ];
@@ -56,6 +59,11 @@ class CompanionDevice extends Model
     public function jobs(): HasMany
     {
         return $this->hasMany(CompanionJob::class);
+    }
+
+    public function agentRuns(): HasMany
+    {
+        return $this->hasMany(AgentRun::class);
     }
 
     /**
@@ -114,16 +122,41 @@ class CompanionDevice extends Model
         return $this->last_seen_at->gte(now()->subSeconds(self::ONLINE_WINDOW_SECONDS));
     }
 
+    public function hasLinkedProject(Project $project): bool
+    {
+        $linkedIds = array_map('intval', $this->linked_project_ids ?? []);
+
+        return in_array($project->id, $linkedIds, true);
+    }
+
+    public function hasDetectedAgent(CompanionAgentCli $cli): bool
+    {
+        foreach ($this->agents ?? [] as $agent) {
+            if (is_array($agent) && ($agent['name'] ?? null) === $cli->value) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * @param  list<array{name: string, version: string}>  $agents
+     * @param  list<int>|null  $linkedProjectIds
      */
-    public function recordHeartbeat(string $companionVersion, array $agents): void
+    public function recordHeartbeat(string $companionVersion, array $agents, ?array $linkedProjectIds = null): void
     {
-        $this->update([
+        $attributes = [
             'companion_version' => $companionVersion,
             'agents' => $agents,
             'last_seen_at' => now(),
-        ]);
+        ];
+
+        if ($linkedProjectIds !== null) {
+            $attributes['linked_project_ids'] = array_values($linkedProjectIds);
+        }
+
+        $this->update($attributes);
     }
 
     public function revoke(): void
