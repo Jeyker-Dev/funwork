@@ -1,0 +1,146 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\AgentKind;
+use App\Enums\AgentRunStatus;
+use Database\Factories\AgentRunFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+#[Fillable([
+    'user_id',
+    'companion_device_id',
+    'project_id',
+    'task_id',
+    'agent',
+    'status',
+    'branch_name',
+    'acp_session_title',
+    'stop_reason',
+    'usage',
+    'diff_stat',
+    'diff',
+    'failure_reason',
+    'started_at',
+    'finished_at',
+    'cancel_requested_at',
+])]
+class AgentRun extends Model
+{
+    /** @use HasFactory<AgentRunFactory> */
+    use HasFactory;
+
+    public const string BRANCH_PREFIX = 'keystone/run-';
+
+    public const int MAX_DIFF_BYTES = 262144;
+
+    public const int MAX_STOP_REASON_LENGTH = 64;
+
+    public const int MAX_FAILURE_REASON_LENGTH = 1000;
+
+    public const int MAX_SESSION_TITLE_LENGTH = 255;
+
+    public const string OFFLINE_FAILURE_REASON = 'Companion device went offline.';
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'agent' => AgentKind::class,
+            'status' => AgentRunStatus::class,
+            'usage' => 'array',
+            'diff_stat' => 'array',
+            'started_at' => 'datetime',
+            'finished_at' => 'datetime',
+            'cancel_requested_at' => 'datetime',
+        ];
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function companionDevice(): BelongsTo
+    {
+        return $this->belongsTo(CompanionDevice::class);
+    }
+
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(Project::class);
+    }
+
+    public function task(): BelongsTo
+    {
+        return $this->belongsTo(Task::class);
+    }
+
+    public function events(): HasMany
+    {
+        return $this->hasMany(AgentRunEvent::class)->orderBy('sequence');
+    }
+
+    public function permissions(): HasMany
+    {
+        return $this->hasMany(AgentRunPermission::class)->orderBy('id');
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeActive(Builder $query): Builder
+    {
+        return $query->whereIn('status', AgentRunStatus::activeValues());
+    }
+
+    public function isActive(): bool
+    {
+        return $this->status->isActive();
+    }
+
+    public function isCancelRequested(): bool
+    {
+        return $this->cancel_requested_at !== null;
+    }
+
+    public function formattedPrompt(): string
+    {
+        $title = trim((string) $this->task?->title);
+        $description = trim((string) $this->task?->description);
+
+        if ($description === '') {
+            return $title;
+        }
+
+        return "{$title}\n\n{$description}";
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function toCompanionRunArray(): array
+    {
+        return [
+            'id' => $this->id,
+            'agent' => $this->agent->value,
+            'status' => $this->status->value,
+            'project_id' => $this->project_id,
+            'branch_name' => $this->branch_name,
+            'prompt' => $this->formattedPrompt(),
+            'task' => [
+                'id' => $this->task_id,
+                'title' => (string) $this->task?->title,
+                'description' => (string) ($this->task?->description ?? ''),
+            ],
+        ];
+    }
+}

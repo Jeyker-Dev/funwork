@@ -1,0 +1,493 @@
+<?php
+
+namespace App\Support;
+
+use App\Enums\AgentPermissionStatus;
+use App\Models\AgentRun;
+use App\Models\AgentRunEvent;
+use App\Models\AgentRunPermission;
+
+class AgentRunPresenter
+{
+    /**
+     * Build view data for the run timeline, usage, pending approvals, and diff.
+     *
+     * @return array{
+     *     sessionTitle: ?string,
+     *     totalTokens: ?int,
+     *     timeline: list<array<string, mixed>>,
+     *     pendingPermissions: list<AgentRunPermission>,
+     *     diff: array{
+     *         lines: list<array{type: string, content: string}>,
+     *         files: list<array{path: string, insertions: int, deletions: int}>,
+     *         isTruncated: bool,
+     *         hasDiff: bool,
+     *     },
+     * }
+     */
+    public function present(AgentRun $run): array
+    {
+        $sessionTitle = filled($run->acp_session_title) ? $run->acp_session_title : null;
+        $usage = is_array($run->usage) ? $run->usage : null;
+
+        [$pendingPermissions, $resolvedPermissions] = $this->partitionPermissions($run);
+
+        $timeline = [];
+        $toolIndexes = [];
+        $thoughtGroupNumber = 0;
+        $resolvedQueue = array_values($resolvedPermissions);
+
+        foreach ($run->events as $event) {
+            while ($resolvedQueue !== [] && $this->shouldInsertPermissionBeforeEvent($resolvedQueue[0], $event)) {
+                $timeline[] = $this->permissionRow(array_shift($resolvedQueue));
+            }
+
+            $payload = is_array($event->payload) ? $event->payload : [];
+
+            if ($event->type === 'session_info') {
+                $title = $payload['title'] ?? null;
+                if (is_string($title) && trim($title) !== '') {
+                    $sessionTitle = trim($title);
+                }
+
+                continue;
+            }
+
+            if ($event->type === 'usage') {
+                $eventUsage = is_array($payload['usage'] ?? null) ? $payload['usage'] : $payload;
+                if ($eventUsage !== [] && ! is_array($run->usage)) {
+                    $usage = $eventUsage;
+                }
+
+                continue;
+            }
+
+            if ($event->type === 'message') {
+                $chunk = $this->extractText($payload);
+                $lastIndex = count($timeline) - 1;
+
+                if ($lastIndex >= 0 && $timeline[$lastIndex]['type'] === 'message') {
+                    $timeline[$lastIndex]['text'] .= $chunk;
+                } else {
+                    $timeline[] = [
+                        'type' => 'message',
+                        'key' => 'msg-'.$event->sequence,
+                        'text' => $chunk,
+                        'timestamp' => $event->created_at?->format('H:i:s'),
+                    ];
+                }
+
+                continue;
+            }
+
+            if ($event->type === 'thought') {
+                $chunk = $this->extractText($payload);
+                $lastIndex = count($timeline) - 1;
+
+                if ($lastIndex >= 0 && $timeline[$lastIndex]['type'] === 'thought') {
+                    $timeline[$lastIndex]['text'] .= $chunk;
+                    $timeline[$lastIndex]['chunks']++;
+                } else {
+                    $thoughtGroupNumber++;
+                    $timeline[] = [
+                        'type' => 'thought',
+                        'key' => 'thought-'.$event->sequence,
+                        'groupNumber' => $thoughtGroupNumber,
+                        'text' => $chunk,
+                        'chunks' => 1,
+                        'timestamp' => $event->created_at?->format('H:i:s'),
+                    ];
+                }
+
+                continue;
+            }
+
+            if ($event->type === 'tool_call' || $event->type === 'tool_call_update') {
+                $this->mergeToolCall($timeline, $toolIndexes, $event, $payload);
+            }
+        }
+
+        foreach ($resolvedQueue as $remainingPermission) {
+            $timeline[] = $this->permissionRow($remainingPermission);
+        }
+
+        foreach ($timeline as $index => $entry) {
+            if ($entry['type'] === 'message') {
+                $timeline[$index]['text'] = $this->stripLocalFileLinks($entry['text']);
+            }
+        }
+
+        return [
+            'sessionTitle' => $sessionTitle,
+            'totalTokens' => $this->totalTokens($usage),
+            'timeline' => $timeline,
+            'pendingPermissions' => $pendingPermissions,
+            'diff' => $this->parseDiff($run->diff),
+        ];
+    }
+
+    public function allowOptionId(AgentRunPermission $permission): ?string
+    {
+        return $this->findOptionIdByKinds($permission, ['allow_once', 'allow_always'], 'allow');
+    }
+
+    public function rejectOptionId(AgentRunPermission $permission): ?string
+    {
+        return $this->findOptionIdByKinds($permission, ['reject_once', 'reject_always'], 'reject');
+    }
+
+    /**
+     * @return array{0: list<AgentRunPermission>, 1: list<AgentRunPermission>}
+     */
+    private function partitionPermissions(AgentRun $run): array
+    {
+        $pending = [];
+        $resolved = [];
+
+        foreach ($run->permissions as $permission) {
+            if ($permission->isPending() && ! $permission->isExpired()) {
+                $pending[] = $permission;
+            } else {
+                $resolved[] = $permission;
+            }
+        }
+
+        return [$pending, $resolved];
+    }
+
+    private function shouldInsertPermissionBeforeEvent(AgentRunPermission $permission, AgentRunEvent $event): bool
+    {
+        if ($permission->created_at === null || $event->created_at === null) {
+            return false;
+        }
+
+        return $permission->created_at->lt($event->created_at);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function permissionRow(AgentRunPermission $permission): array
+    {
+        $effectiveStatus = $permission->isPending() && $permission->isExpired()
+            ? AgentPermissionStatus::Expired
+            : $permission->status;
+
+        return [
+            'type' => 'permission',
+            'key' => 'perm-'.$permission->id,
+            'permissionId' => $permission->id,
+            'title' => $permission->title,
+            'status' => $effectiveStatus,
+            'statusLabel' => $effectiveStatus->label(),
+            'timestamp' => ($permission->decided_at ?? $permission->created_at)?->format('H:i:s'),
+        ];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $timeline
+     * @param  array<string, int>  $toolIndexes
+     * @param  array<string, mixed>  $payload
+     */
+    private function mergeToolCall(array &$timeline, array &$toolIndexes, AgentRunEvent $event, array $payload): void
+    {
+        $rawCallId = $payload['toolCallId'] ?? null;
+        $toolCallId = is_string($rawCallId) && $rawCallId !== '' ? $rawCallId : null;
+        $lookupKey = $toolCallId ?? 'seq-'.$event->sequence;
+
+        $kind = is_string($payload['kind'] ?? null) && trim($payload['kind']) !== ''
+            ? strtolower(trim($payload['kind']))
+            : null;
+        $title = $this->extractToolTitle($payload);
+        $rawStatus = is_string($payload['status'] ?? null) && trim($payload['status']) !== ''
+            ? strtolower(trim($payload['status']))
+            : null;
+        $filePath = $this->relativeToWorktree($this->extractFilePath($payload), $event->agent_run_id);
+
+        if (isset($toolIndexes[$lookupKey])) {
+            $index = $toolIndexes[$lookupKey];
+            if ($kind !== null) {
+                $timeline[$index]['kind'] = $kind;
+            }
+            if ($title !== null) {
+                $timeline[$index]['title'] = $title;
+            }
+            if ($rawStatus !== null) {
+                $timeline[$index]['statusKey'] = $rawStatus;
+                $timeline[$index]['statusLabel'] = $this->formatToolStatus($rawStatus);
+            }
+            if ($filePath !== null) {
+                $timeline[$index]['filePath'] = $filePath;
+            }
+
+            return;
+        }
+
+        $toolIndexes[$lookupKey] = count($timeline);
+        $resolvedStatus = $rawStatus ?? 'in_progress';
+
+        $timeline[] = [
+            'type' => 'tool_call',
+            'key' => 'tool-'.$lookupKey,
+            'toolCallId' => $toolCallId ?? $lookupKey,
+            'kind' => $kind ?? 'execute',
+            'title' => $title ?? 'Tool call',
+            'statusKey' => $resolvedStatus,
+            'statusLabel' => $this->formatToolStatus($resolvedStatus),
+            'filePath' => $filePath,
+            'timestamp' => $event->created_at?->format('H:i:s'),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function extractText(array $payload): string
+    {
+        if (is_string($payload['text'] ?? null)) {
+            return $payload['text'];
+        }
+
+        $nested = $payload['content']['text'] ?? null;
+
+        return is_string($nested) ? $nested : '';
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    /**
+     * Strip the companion's local worktree prefix so paths read as repository paths.
+     */
+    private function relativeToWorktree(?string $path, int $runId): ?string
+    {
+        if ($path === null) {
+            return null;
+        }
+
+        $marker = '/run-'.$runId.'/';
+        $position = strrpos($path, $marker);
+
+        return $position === false ? $path : substr($path, $position + strlen($marker));
+    }
+
+    /**
+     * Agent messages link files with local file:// URLs that are useless in the browser; keep the link text only.
+     */
+    private function stripLocalFileLinks(string $text): string
+    {
+        return (string) preg_replace('/\[([^\]]+)\]\(file:\/\/[^)]*\)/', '$1', $text);
+    }
+
+    private function extractToolTitle(array $payload): ?string
+    {
+        foreach (['title', 'name'] as $key) {
+            if (is_string($payload[$key] ?? null) && trim($payload[$key]) !== '') {
+                return trim($payload[$key]);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function extractFilePath(array $payload): ?string
+    {
+        $locations = $payload['locations'] ?? null;
+        if (is_array($locations)) {
+            foreach ($locations as $location) {
+                if (is_array($location) && is_string($location['path'] ?? null) && trim($location['path']) !== '') {
+                    return trim($location['path']);
+                }
+            }
+        }
+
+        $rawInput = $payload['rawInput'] ?? null;
+        if (is_array($rawInput)) {
+            foreach (['file_path', 'path', 'TargetFile'] as $key) {
+                if (is_string($rawInput[$key] ?? null) && trim($rawInput[$key]) !== '') {
+                    return trim($rawInput[$key]);
+                }
+            }
+        }
+
+        $content = $payload['content'] ?? null;
+        if (is_array($content)) {
+            foreach ($content as $block) {
+                if (is_array($block) && is_string($block['path'] ?? null) && trim($block['path']) !== '') {
+                    return trim($block['path']);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function formatToolStatus(string $status): string
+    {
+        return match ($status) {
+            'completed' => 'Completed',
+            'in_progress' => 'In progress',
+            'pending' => 'Pending',
+            'failed', 'error' => 'Failed',
+            'cancelled' => 'Cancelled',
+            default => ucfirst(str_replace('_', ' ', $status)),
+        };
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $usage
+     */
+    private function totalTokens(?array $usage): ?int
+    {
+        if ($usage === null || $usage === []) {
+            return null;
+        }
+
+        foreach (['total_tokens', 'totalTokens'] as $key) {
+            if (is_numeric($usage[$key] ?? null)) {
+                return (int) $usage[$key];
+            }
+        }
+
+        $input = $usage['input_tokens'] ?? $usage['inputTokens'] ?? null;
+        $output = $usage['output_tokens'] ?? $usage['outputTokens'] ?? null;
+
+        if (! is_numeric($input) && ! is_numeric($output)) {
+            return null;
+        }
+
+        return (int) ($input ?? 0) + (int) ($output ?? 0);
+    }
+
+    /**
+     * @return array{
+     *     lines: list<array{type: string, content: string}>,
+     *     files: list<array{path: string, insertions: int, deletions: int}>,
+     *     isTruncated: bool,
+     *     hasDiff: bool,
+     * }
+     */
+    private function parseDiff(?string $diff): array
+    {
+        $raw = (string) ($diff ?? '');
+        $trimmed = trim($raw);
+
+        if ($trimmed === '') {
+            return [
+                'lines' => [],
+                'files' => [],
+                'isTruncated' => false,
+                'hasDiff' => false,
+            ];
+        }
+
+        $rawLines = preg_split('/\r\n|\n|\r/', rtrim($raw)) ?: [];
+        $lines = [];
+        $files = [];
+        $currentFileIndex = null;
+
+        foreach ($rawLines as $line) {
+            if (str_starts_with($line, 'diff --git ')) {
+                $path = $this->parseDiffGitPath($line);
+                if ($path !== null) {
+                    $files[] = ['path' => $path, 'insertions' => 0, 'deletions' => 0];
+                    $currentFileIndex = count($files) - 1;
+                }
+                $lines[] = ['type' => 'header', 'content' => $line];
+
+                continue;
+            }
+
+            if (str_starts_with($line, '+++ ')) {
+                $candidate = trim(substr($line, 4));
+                if ($candidate !== '/dev/null' && str_starts_with($candidate, 'b/')) {
+                    $candidate = substr($candidate, 2);
+                }
+
+                if ($currentFileIndex === null && $candidate !== '' && $candidate !== '/dev/null') {
+                    $files[] = ['path' => $candidate, 'insertions' => 0, 'deletions' => 0];
+                    $currentFileIndex = count($files) - 1;
+                }
+
+                $lines[] = ['type' => 'header', 'content' => $line];
+
+                continue;
+            }
+
+            if (str_starts_with($line, '--- ') || str_starts_with($line, 'index ') || str_starts_with($line, 'new file mode ') || str_starts_with($line, 'deleted file mode ')) {
+                $lines[] = ['type' => 'header', 'content' => $line];
+
+                continue;
+            }
+
+            if (str_starts_with($line, '@@')) {
+                $lines[] = ['type' => 'hunk', 'content' => $line];
+
+                continue;
+            }
+
+            if (str_starts_with($line, '+')) {
+                if ($currentFileIndex !== null) {
+                    $files[$currentFileIndex]['insertions']++;
+                }
+                $lines[] = ['type' => 'add', 'content' => $line];
+
+                continue;
+            }
+
+            if (str_starts_with($line, '-')) {
+                if ($currentFileIndex !== null) {
+                    $files[$currentFileIndex]['deletions']++;
+                }
+                $lines[] = ['type' => 'remove', 'content' => $line];
+
+                continue;
+            }
+
+            $lines[] = ['type' => 'context', 'content' => $line];
+        }
+
+        return [
+            'lines' => $lines,
+            'files' => $files,
+            'isTruncated' => strlen($raw) >= AgentRun::MAX_DIFF_BYTES - 3,
+            'hasDiff' => true,
+        ];
+    }
+
+    private function parseDiffGitPath(string $headerLine): ?string
+    {
+        if (preg_match('/^diff --git a\/(.+?) b\/(.+)$/', $headerLine, $matches) !== 1) {
+            return null;
+        }
+
+        return $matches[2] !== '' ? $matches[2] : $matches[1];
+    }
+
+    /**
+     * @param  list<string>  $preferredKinds
+     */
+    private function findOptionIdByKinds(AgentRunPermission $permission, array $preferredKinds, string $kindPrefix): ?string
+    {
+        $options = is_array($permission->options) ? $permission->options : [];
+
+        foreach ($preferredKinds as $preferredKind) {
+            foreach ($options as $option) {
+                if (is_array($option) && strtolower((string) ($option['kind'] ?? '')) === $preferredKind && is_string($option['optionId'] ?? null)) {
+                    return $option['optionId'];
+                }
+            }
+        }
+
+        foreach ($options as $option) {
+            if (is_array($option) && str_starts_with(strtolower((string) ($option['kind'] ?? '')), $kindPrefix) && is_string($option['optionId'] ?? null)) {
+                return $option['optionId'];
+            }
+        }
+
+        return null;
+    }
+}

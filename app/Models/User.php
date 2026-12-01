@@ -209,6 +209,11 @@ class User extends Authenticatable
         return $this->hasMany(CompanionDevice::class);
     }
 
+    public function agentRuns(): HasMany
+    {
+        return $this->hasMany(AgentRun::class);
+    }
+
     public function aiConnections(): HasMany
     {
         return $this->hasMany(AiConnection::class);

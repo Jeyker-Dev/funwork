@@ -3,15 +3,18 @@
 namespace App\Providers;
 
 use App\Actions\AiConversations\SendAiMessageAction;
+use App\Actions\Companion\AppendAgentRunEventsAction;
 use App\Actions\Companion\PollCompanionPairingAction;
 use App\Actions\Companion\RecordCompanionHeartbeatAction;
 use App\Actions\Companion\StartCompanionPairingAction;
 use App\Contracts\RepositoryDocsSource;
 use App\Http\Middleware\AuthenticateCompanionDevice;
+use App\Models\AgentRun;
 use App\Models\CompanionDevice;
 use App\Models\CompanionPairing;
 use App\Models\RepositoryConnection;
 use App\Models\User;
+use App\Policies\AgentRunPolicy;
 use App\Policies\CompanionDevicePolicy;
 use App\Policies\RepositoryConnectionPolicy;
 use App\Services\AiProviders\AiProviderResolver;
@@ -46,6 +49,7 @@ class AppServiceProvider extends ServiceProvider
         $this->configureRateLimiting();
         Gate::policy(RepositoryConnection::class, RepositoryConnectionPolicy::class);
         Gate::policy(CompanionDevice::class, CompanionDevicePolicy::class);
+        Gate::policy(AgentRun::class, AgentRunPolicy::class);
     }
 
     private function configureRateLimiting(): void
@@ -87,6 +91,16 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(RecordCompanionHeartbeatAction::MAX_ATTEMPTS_PER_MINUTE)
                 ->by('companion-heartbeat:'.$key);
+        });
+
+        RateLimiter::for(AppendAgentRunEventsAction::RATE_LIMITER_NAME, function (Request $request): Limit {
+            $device = $request->attributes->get(AuthenticateCompanionDevice::DEVICE_ATTRIBUTE);
+            $key = $device instanceof CompanionDevice
+                ? 'device:'.$device->getKey()
+                : 'ip:'.(string) $request->ip();
+
+            return Limit::perMinute(AppendAgentRunEventsAction::MAX_ATTEMPTS_PER_MINUTE)
+                ->by('companion-agent-run:'.$key);
         });
     }
 

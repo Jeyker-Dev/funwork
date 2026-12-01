@@ -1,0 +1,88 @@
+<?php
+
+namespace App\Actions\Companion;
+
+use App\Enums\AgentKind;
+use App\Enums\AgentRunStatus;
+use App\Enums\CompanionJobStatus;
+use App\Enums\CompanionJobType;
+use App\Exceptions\Companion\CompanionAgentMissingException;
+use App\Exceptions\Companion\CompanionDeviceOfflineException;
+use App\Exceptions\Companion\CompanionDeviceRevokedException;
+use App\Exceptions\Companion\DeviceAlreadyHasActiveRunException;
+use App\Exceptions\Companion\ProjectNotLinkedToDeviceException;
+use App\Models\AgentRun;
+use App\Models\CompanionDevice;
+use App\Models\CompanionJob;
+use App\Models\Task;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+
+class StartAgentRunAction
+{
+    public function __invoke(User $user, Task $task, CompanionDevice $device, AgentKind $agent): AgentRun
+    {
+        Gate::forUser($user)->authorize('view', $task);
+        Gate::forUser($user)->authorize('createJob', $device);
+
+        $task->loadMissing('project');
+
+        if ($device->isRevoked()) {
+            throw CompanionDeviceRevokedException::make();
+        }
+
+        if (! $device->isOnline()) {
+            throw CompanionDeviceOfflineException::make();
+        }
+
+        if (! $device->hasLinkedProject($task->project)) {
+            throw ProjectNotLinkedToDeviceException::make();
+        }
+
+        if (! $device->hasDetectedAgent($agent->toCompanionAgentCli())) {
+            throw CompanionAgentMissingException::forAgent($agent);
+        }
+
+        return DB::transaction(function () use ($user, $task, $device, $agent): AgentRun {
+            $lockedDevice = CompanionDevice::query()
+                ->whereKey($device->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedDevice->isRevoked()) {
+                throw CompanionDeviceRevokedException::make();
+            }
+
+            if (AgentRun::query()->where('companion_device_id', $lockedDevice->id)->active()->exists()) {
+                throw DeviceAlreadyHasActiveRunException::make();
+            }
+
+            $run = AgentRun::query()->create([
+                'user_id' => $user->id,
+                'companion_device_id' => $lockedDevice->id,
+                'project_id' => $task->project_id,
+                'task_id' => $task->id,
+                'agent' => $agent,
+                'status' => AgentRunStatus::Pending,
+            ]);
+
+            $run->update([
+                'branch_name' => AgentRun::BRANCH_PREFIX.$run->id,
+            ]);
+
+            CompanionJob::query()->create([
+                'companion_device_id' => $lockedDevice->id,
+                'user_id' => $user->id,
+                'type' => CompanionJobType::AgentRun,
+                'payload' => [
+                    'agent_run_id' => $run->id,
+                ],
+                'status' => CompanionJobStatus::Pending,
+                'expires_at' => now()->addSeconds(CompanionJob::PENDING_TTL_SECONDS),
+            ]);
+
+            return $run->refresh();
+        });
+    }
+}
