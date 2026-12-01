@@ -97,6 +97,15 @@ class AgentRun extends Model
      * @param  Builder<self>  $query
      * @return Builder<self>
      */
+    public function scopeOwnedBy(Builder $query, User $user): Builder
+    {
+        return $query->where('user_id', $user->id);
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
     public function scopeActive(Builder $query): Builder
     {
         return $query->whereIn('status', AgentRunStatus::activeValues());

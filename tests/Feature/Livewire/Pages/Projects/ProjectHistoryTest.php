@@ -121,7 +121,7 @@ it('renders weekly history events, area tags, item links, and uses the app selec
         ->assertSee('Architecture')
         ->assertSee('Uploaded file')
         ->assertSee('brand-guidelines.pdf')
-        ->assertSee(route('show.task', ['project' => $project, 'task' => $task]))
+        ->assertSee(route('project.tasks', ['project' => $project, 'task' => $task->id]))
         ->assertSee(route('project.decisions.show', ['project' => $project, 'decision' => $decision]))
         ->assertSee(route('project.notebooks.pages.edit', ['project' => $project, 'notebook' => $notebook, 'page' => $page]))
         ->assertSee(route('project.files.preview', ['project' => $project, 'projectFile' => $file]));

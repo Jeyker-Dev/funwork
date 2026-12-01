@@ -91,7 +91,7 @@ new class extends Component {
         >
             <flux:card
                 class="space-y-6 w-full hover:cursor-pointer hover:shadow-md transition-shadow duration-200"
-                x-on:click="window.location='{{ route('show.task', ['project' => $project, 'task' => $task->id]) }}'"
+                x-on:click="window.location='{{ route('project.tasks', ['project' => $project, 'task' => $task->id]) }}'"
             >
                 <div class="flex items-center justify-between">
                     <div class="flex items-center gap-2">

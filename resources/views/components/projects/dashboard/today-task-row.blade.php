@@ -41,7 +41,7 @@
 
         <div class="flex flex-col gap-1 min-w-0">
             <a
-                href="{{ route('show.task', ['project' => $project, 'task' => $task]) }}"
+                href="{{ route('project.tasks', ['project' => $project, 'task' => $task->id]) }}"
                 wire:navigate
                 class="text-sm font-medium leading-snug break-words hover:text-accent-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded {{ $isDone ? 'line-through text-ink-subtle' : 'text-ink' }}"
             >

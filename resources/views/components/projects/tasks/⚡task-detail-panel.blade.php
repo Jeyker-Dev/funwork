@@ -7,10 +7,14 @@ use App\Exceptions\BusinessRuleException;
 use App\Livewire\Forms\TaskForm;
 use App\Models\Project;
 use App\Models\Task;
+use App\Models\User;
 use App\Support\DateHelper;
 use App\Support\MarkdownChecklist;
 use App\Support\TaskDuePresenter;
 use Flux\Flux;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
@@ -28,6 +32,8 @@ new class extends Component
     public bool $confirmingDelete = false;
 
     public bool $deleted = false;
+
+    public bool $showAllRuns = false;
 
     public function mount(Project $project, int $taskId): void
     {
@@ -84,6 +90,11 @@ new class extends Component
         $this->editingDescription = ! $this->editingDescription;
     }
 
+    public function expandRuns(): void
+    {
+        $this->showAllRuns = true;
+    }
+
     public function requestDelete(): void
     {
         $this->loadAuthorizedTask('delete');
@@ -128,6 +139,8 @@ new class extends Component
                 'due' => null,
                 'createdLabel' => '—',
                 'descriptionHtml' => '',
+                'agentRunsCount' => 0,
+                'visibleRuns' => new Collection,
             ];
         }
 
@@ -139,6 +152,20 @@ new class extends Component
             : null;
         $due = TaskDuePresenter::fromDateString($this->form->dueDate, $selectedStatus, $localToday);
 
+        $user = Auth::user();
+        $agentRuns = $user instanceof User
+            ? $task->agentRuns()
+                ->ownedBy($user)
+                ->with('companionDevice:id,name')
+                ->withExists([
+                    'permissions as has_pending_permission' => fn (Builder $query): Builder => $query->activePending(),
+                ])
+                ->latest('id')
+                ->get()
+            : new Collection;
+
+        $agentRunsCount = $agentRuns->count();
+
         return [
             'task' => $task,
             'areas' => $this->project->areas,
@@ -147,6 +174,8 @@ new class extends Component
             'due' => $due,
             'createdLabel' => $task->created_at?->timezone($timezone)->format('M j') ?? '—',
             'descriptionHtml' => MarkdownChecklist::toInteractiveHtml($this->form->description),
+            'agentRunsCount' => $agentRunsCount,
+            'visibleRuns' => $this->showAllRuns ? $agentRuns : $agentRuns->take(3),
         ];
     }
 
@@ -168,7 +197,7 @@ new class extends Component
 <div
     x-data
     x-init="$nextTick(() => $refs.panelTitle?.focus())"
-    x-on:keydown.escape.window="if ($wire.confirmingDelete) { $wire.cancelDelete() } else { $wire.close() }"
+    x-on:keydown.escape.window="if (document.querySelector('dialog[open]')) { return; } if ($wire.confirmingDelete) { $wire.cancelDelete() } else { $wire.close() }"
     class="fixed inset-0 z-50 flex justify-end"
     role="dialog"
     aria-modal="true"
@@ -201,26 +230,29 @@ new class extends Component
                         </select>
                     </div>
 
-                    <div class="flex items-center gap-1">
-                    <a
-                        href="{{ route('show.task', ['project' => $project, 'task' => $taskId]) }}"
-                        wire:navigate
-                        aria-label="Open full page"
-                        title="Open full page"
-                        data-test="open-task-page"
-                        class="inline-flex items-center justify-center size-9 max-md:min-h-11 max-md:min-w-11 rounded-lg text-ink-subtle hover:text-ink hover:bg-surface-low transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                    >
-                        <flux:icon name="arrows-pointing-out" class="size-4" aria-hidden="true" />
-                    </a>
+                    <div class="flex items-center gap-1.5">
+                        <flux:modal.trigger :name="'run-with-agent-'.$taskId">
+                            <flux:button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                icon="command-line"
+                                aria-label="{{ __('Run with agent') }}"
+                                data-test="run-with-agent-button"
+                                class="shrink-0 max-md:min-h-11 max-sm:min-w-11 max-sm:gap-0 max-sm:px-2.5"
+                            >
+                                <span class="hidden sm:inline">{{ __('Run with agent') }}</span>
+                            </flux:button>
+                        </flux:modal.trigger>
 
-                    <button
-                        type="button"
-                        wire:click="close"
-                        aria-label="Close panel"
-                        class="inline-flex items-center justify-center size-9 max-md:min-h-11 max-md:min-w-11 rounded-lg text-ink-subtle hover:text-ink hover:bg-surface-low transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                    >
-                        <flux:icon name="x-mark" class="size-4" aria-hidden="true" />
-                    </button>
+                        <button
+                            type="button"
+                            wire:click="close"
+                            aria-label="Close panel"
+                            class="inline-flex items-center justify-center size-9 max-md:min-h-11 max-md:min-w-11 rounded-lg text-ink-subtle hover:text-ink hover:bg-surface-low transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                        >
+                            <flux:icon name="x-mark" class="size-4" aria-hidden="true" />
+                        </button>
                     </div>
                 </div>
 
@@ -344,6 +376,86 @@ new class extends Component
                         <flux:error name="form.description" />
                     @endif
                 </div>
+
+                {{-- Agent runs --}}
+                <section aria-labelledby="panel-agent-runs-{{ $taskId }}" class="space-y-3 pt-4 border-t border-ghost">
+                    <div class="flex items-center gap-2">
+                        <h3 id="panel-agent-runs-{{ $taskId }}" class="font-headline font-semibold text-xs text-ink-muted">
+                            {{ __('Agent runs') }}
+                        </h3>
+                        <span class="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold text-ink-muted bg-surface-high/70 rounded-full tabular-nums">
+                            {{ $agentRunsCount }}
+                        </span>
+                    </div>
+
+                    @if($visibleRuns->isEmpty())
+                        <p class="text-sm text-ink-subtle">
+                            {{ __('No runs yet. Start one with Run with agent.') }}
+                        </p>
+                    @else
+                        <div class="space-y-1.5">
+                            @foreach($visibleRuns as $agentRun)
+                                <a
+                                    wire:key="panel-agent-run-{{ $agentRun->id }}"
+                                    href="{{ route('show.agent-run', [$project, $task, $agentRun]) }}"
+                                    wire:navigate
+                                    class="group flex items-center justify-between gap-3 rounded-xl border border-ghost bg-surface-low/60 hover:bg-surface-low hover:border-brand/30 p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                                >
+                                    <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                                        <span
+                                            @class([
+                                                'size-2 rounded-full shrink-0 mt-1.5',
+                                                $agentRun->status->dotClasses(),
+                                            ])
+                                            aria-hidden="true"
+                                        ></span>
+
+                                        <div class="min-w-0 flex-1 space-y-1">
+                                            <div class="flex flex-wrap items-center gap-1.5">
+                                                <span class="text-xs font-semibold text-ink">
+                                                    {{ __($agentRun->status->label()) }}
+                                                </span>
+
+                                                @if((bool) $agentRun->has_pending_permission)
+                                                    <span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                                        {{ __('Needs approval') }}
+                                                    </span>
+                                                @endif
+                                            </div>
+
+                                            <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted min-w-0">
+                                                <span class="truncate">
+                                                    {{ $agentRun->companionDevice ? $agentRun->agent->label().' · '.$agentRun->companionDevice->name : $agentRun->agent->label() }}
+                                                </span>
+
+                                                <span class="font-mono text-[10px] text-ink bg-surface-high/70 px-1.5 py-0.5 rounded truncate max-w-full">
+                                                    {{ $agentRun->branch_name }}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="flex items-center gap-1.5 shrink-0">
+                                        <span class="text-[11px] text-ink-subtle tabular-nums whitespace-nowrap">
+                                            {{ $agentRun->created_at?->diffForHumans() }}
+                                        </span>
+                                        <flux:icon name="chevron-right" class="size-4 text-ink-subtle group-hover:text-ink transition-colors shrink-0" aria-hidden="true" />
+                                    </div>
+                                </a>
+                            @endforeach
+                        </div>
+
+                        @if(! $showAllRuns && $agentRunsCount > 3)
+                            <button
+                                type="button"
+                                wire:click="expandRuns"
+                                class="text-xs font-medium text-accent-content hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded py-1"
+                            >
+                                {{ __('View all runs (:count)', ['count' => $agentRunsCount]) }}
+                            </button>
+                        @endif
+                    @endif
+                </section>
             </div>
 
             {{-- Footer --}}
@@ -393,5 +505,11 @@ new class extends Component
         </form>
     </aside>
 </div>
+
+<livewire:projects.tasks.run-with-agent-modal
+    :project="$project"
+    :task="$task"
+    :key="'run-with-agent-'.$task->id"
+/>
 @endif
 </div>

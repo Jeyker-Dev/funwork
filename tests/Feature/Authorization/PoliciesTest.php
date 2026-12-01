@@ -80,7 +80,7 @@ test('user A can access their own HTTP project routes', function () {
     $this->get(route('projects.show', $this->projectA))->assertOk();
     $this->get(route('project.inbox', $this->projectA))->assertOk();
     $this->get(route('project.tasks', $this->projectA))->assertOk();
-    $this->get(route('show.task', [$this->projectA, $taskA]))->assertOk();
+    $this->get(route('show.task', [$this->projectA, $taskA]))->assertRedirect(route('project.tasks', ['project' => $this->projectA, 'task' => $taskA->id]));
     $this->get(route('project.notebooks', $this->projectA))->assertOk();
     $this->get(route('project.notebooks.pages.edit', [$this->projectA, $notebookA, $pageA]))->assertOk();
     $this->get(route('project.files', $this->projectA))->assertOk();

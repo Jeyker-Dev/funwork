@@ -97,7 +97,7 @@ class ListProjectHistoryAction
                 id: $task->id,
                 actionVerb: 'Completed',
                 linkText: $task->title,
-                url: route('show.task', ['project' => $project, 'task' => $task]),
+                url: route('project.tasks', ['project' => $project, 'task' => $task->id]),
                 occurredAt: CarbonImmutable::instance($task->completed_at)->setTimezone($timezone),
                 areaName: $task->area?->name,
                 areaColor: $task->area?->color,

@@ -4,6 +4,8 @@ use App\Http\Controllers\GoogleAuthController;
 use App\Http\Controllers\NotebookExportController;
 use App\Http\Controllers\ProjectFilePreviewController;
 use App\Http\Middleware\RememberLastVisitedProject;
+use App\Models\Project;
+use App\Models\Task;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
@@ -45,7 +47,9 @@ Route::middleware(['auth', 'verified', RememberLastVisitedProject::class])->grou
         ->name('project.tasks')
         ->can('view', 'project');
 
-    Route::livewire('/projects/{project}/tasks/{task}', 'pages::projects.tasks.show')
+    Route::get('/projects/{project}/tasks/{task}', static function (Project $project, Task $task): RedirectResponse {
+        return redirect()->route('project.tasks', ['project' => $project, 'task' => $task->id]);
+    })
         ->name('show.task')
         ->scopeBindings()
         ->can('view', 'project')

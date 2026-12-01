@@ -83,7 +83,7 @@ test('task edit accepts area of same project, accepts null, and rejects area of 
 
     // 1. Accepts area of same project
     Livewire::actingAs($user)
-        ->test('pages::projects.tasks.show', ['project' => $projectA, 'task' => $task])
+        ->test('projects.tasks.task-detail-panel', ['project' => $projectA, 'taskId' => $task->id])
         ->set('form.areaId', $areaA->id)
         ->call('save')
         ->assertHasNoErrors();
@@ -93,7 +93,7 @@ test('task edit accepts area of same project, accepts null, and rejects area of 
 
     // 2. Accepts null
     Livewire::actingAs($user)
-        ->test('pages::projects.tasks.show', ['project' => $projectA, 'task' => $task])
+        ->test('projects.tasks.task-detail-panel', ['project' => $projectA, 'taskId' => $task->id])
         ->set('form.areaId', null)
         ->call('save')
         ->assertHasNoErrors();
@@ -103,7 +103,7 @@ test('task edit accepts area of same project, accepts null, and rejects area of 
 
     // 3. Rejects area of another project
     Livewire::actingAs($user)
-        ->test('pages::projects.tasks.show', ['project' => $projectA, 'task' => $task])
+        ->test('projects.tasks.task-detail-panel', ['project' => $projectA, 'taskId' => $task->id])
         ->set('form.areaId', $areaB->id)
         ->call('save')
         ->assertHasErrors(['form.areaId']);

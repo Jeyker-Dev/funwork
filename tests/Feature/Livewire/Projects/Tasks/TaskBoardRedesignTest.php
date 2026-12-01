@@ -6,6 +6,7 @@ use App\Enums\TaskStatus;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\User;
+use Illuminate\Support\Facades\Blade;
 use Livewire\Livewire;
 
 test('renders every task in each column without a 3-per-column cap and removes hero', function () {
@@ -392,22 +393,64 @@ test('detail panel and show page open tasks with null description and save keepi
 
     expect($task->refresh()->title)->toBe('Task Updated Without Description')
         ->and($task->description)->toBe('');
-
-    $task->update(['description' => null]);
-
-    Livewire::actingAs($user)
-        ->test('pages::projects.tasks.show', ['project' => $project, 'task' => $task])
-        ->assertOk()
-        ->assertSet('form.description', '')
-        ->set('form.title', 'Show Page Updated Without Description')
-        ->call('save')
-        ->assertHasNoErrors();
-
-    expect($task->refresh()->title)->toBe('Show Page Updated Without Description')
-        ->and($task->description)->toBe('');
 });
 
-test('the task side panel links to the full task page', function () {
+test('task board deep link ?task opens the detail panel and closing clears it', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+    $task = Task::factory()->create([
+        'project_id' => $project->id,
+        'title' => 'Deep Linked Task',
+        'description' => 'Deep linked details',
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('project.tasks', ['project' => $project, 'task' => $task->id]))
+        ->assertOk()
+        ->assertSee('Deep Linked Task')
+        ->assertSee('Deep linked details')
+        ->assertSeeLivewire('projects.tasks.task-detail-panel');
+
+    Livewire::actingAs($user)
+        ->withQueryParams(['task' => (string) $task->id])
+        ->test('projects.tasks.task-board', ['project' => $project])
+        ->assertSet('selectedTaskId', $task->id)
+        ->assertSee('Deep Linked Task')
+        ->assertSee('Deep linked details')
+        ->call('closePanel')
+        ->assertSet('selectedTaskId', null)
+        ->assertDontSeeHtml('aria-label="Close panel"');
+});
+
+test('task board ignores ?task query param for nonexistent or another project task', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+    $otherProject = Project::factory()->create(['owner_id' => $user->id]);
+    $otherTask = Task::factory()->create([
+        'project_id' => $otherProject->id,
+        'title' => 'Other Project Secret Task',
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('project.tasks', ['project' => $project, 'task' => $otherTask->id]))
+        ->assertOk()
+        ->assertDontSee('Other Project Secret Task');
+
+    Livewire::actingAs($user)
+        ->withQueryParams(['task' => (string) $otherTask->id])
+        ->test('projects.tasks.task-board', ['project' => $project])
+        ->assertOk()
+        ->assertSet('selectedTaskId', null)
+        ->assertDontSee('Other Project Secret Task');
+
+    Livewire::actingAs($user)
+        ->withQueryParams(['task' => '999999'])
+        ->test('projects.tasks.task-board', ['project' => $project])
+        ->assertOk()
+        ->assertSet('selectedTaskId', null);
+});
+
+test('the task side panel does not render the removed open full page link', function () {
     $user = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $user->id]);
     $task = Task::factory()->create(['project_id' => $project->id]);
@@ -415,6 +458,32 @@ test('the task side panel links to the full task page', function () {
     Livewire::actingAs($user)
         ->test('projects.tasks.task-detail-panel', ['project' => $project, 'taskId' => $task->id])
         ->assertOk()
-        ->assertSeeHtml('data-test="open-task-page"')
-        ->assertSeeHtml('href="'.route('show.task', ['project' => $project, 'task' => $task->id]).'"');
+        ->assertDontSeeHtml('data-test="open-task-page"');
+});
+
+test('today task row, show-tasks, and slider-tasks link directly to the board deep link', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+    $task = Task::factory()->create([
+        'project_id' => $project->id,
+        'title' => 'Board Deep Link Target',
+    ]);
+
+    $expectedUrl = route('project.tasks', ['project' => $project, 'task' => $task->id]);
+
+    $rowHtml = Blade::render('<x-projects.dashboard.today-task-row :task="$task" :project="$project" />', [
+        'task' => $task,
+        'project' => $project,
+    ]);
+
+    expect($rowHtml)->toContain($expectedUrl)
+        ->not->toContain(route('show.task', ['project' => $project, 'task' => $task->id]));
+
+    Livewire::actingAs($user)
+        ->test('projects.tasks.show-tasks', ['project' => $project])
+        ->assertSee($expectedUrl, escape: false);
+
+    Livewire::actingAs($user)
+        ->test('projects.tasks.slider-tasks', ['project' => $project])
+        ->assertSee($expectedUrl, escape: false);
 });

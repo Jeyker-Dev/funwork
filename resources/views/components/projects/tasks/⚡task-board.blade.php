@@ -10,6 +10,7 @@ use App\Support\DateHelper;
 use App\Support\QueryHelper;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
@@ -30,6 +31,7 @@ new class extends Component {
 
     public string $search = '';
 
+    #[Url(as: 'task')]
     public ?int $selectedTaskId = null;
 
     public string $activeMobileStatus = TaskStatus::Todo->value;
@@ -48,6 +50,13 @@ new class extends Component {
         if (! in_array($this->view, ['board', 'list'], true)) {
             $this->view = 'board';
         }
+
+        $this->clearInvalidSelectedTask();
+    }
+
+    public function updatedSelectedTaskId(?int $value): void
+    {
+        $this->clearInvalidSelectedTask();
     }
 
     public function setArea(string $area): void
@@ -193,6 +202,19 @@ new class extends Component {
             'areas' => $this->project->areas,
             'localToday' => DateHelper::userToday(),
         ];
+    }
+
+    private function clearInvalidSelectedTask(): void
+    {
+        if ($this->selectedTaskId === null) {
+            return;
+        }
+
+        $selectedTask = Task::where('project_id', $this->projectId)->find($this->selectedTaskId);
+
+        if ($selectedTask === null || Gate::denies('view', $selectedTask)) {
+            $this->selectedTaskId = null;
+        }
     }
 }; ?>
 

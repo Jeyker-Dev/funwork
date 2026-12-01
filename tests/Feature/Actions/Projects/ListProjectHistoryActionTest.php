@@ -109,7 +109,7 @@ it('collects only completed tasks, accepted decisions, created notebooks, and no
         ->linkText->toBe('Connect the MCP inbox')
         ->areaName->toBe('Backend')
         ->areaColor->toBe('blue')
-        ->url->toBe(route('show.task', ['project' => $project, 'task' => $doneTask]));
+        ->url->toBe(route('project.tasks', ['project' => $project, 'task' => $doneTask->id]));
 
     expect($thisWeek->events[1])
         ->type->toBe(ActivityType::Decision)
