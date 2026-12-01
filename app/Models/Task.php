@@ -90,6 +90,14 @@ class Task extends Model
     }
 
     /**
+     * Alias required by route scopeBindings() on /projects/{project}/tasks/{task}/runs/{run}.
+     */
+    public function runs(): HasMany
+    {
+        return $this->agentRuns();
+    }
+
+    /**
      * @param  Builder<Task>  $query
      * @return Builder<Task>
      */

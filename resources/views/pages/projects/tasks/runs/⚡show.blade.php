@@ -1,0 +1,785 @@
+<?php
+
+use App\Actions\Companion\CancelAgentRunAction;
+use App\Actions\Companion\DecideAgentRunPermissionAction;
+use App\Enums\AgentPermissionStatus;
+use App\Enums\AgentRunStatus;
+use App\Exceptions\BusinessRuleException;
+use App\Models\AgentRun;
+use App\Models\Project;
+use App\Models\Task;
+use App\Support\AgentRunPresenter;
+use Flux\Flux;
+use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
+use Livewire\Attributes\Title;
+use Livewire\Component;
+
+new #[Layout('layouts.app')]
+#[Title('Agent Run')]
+class extends Component
+{
+    #[Locked]
+    public int $projectId;
+
+    #[Locked]
+    public int $taskId;
+
+    #[Locked]
+    public int $runId;
+
+    public string $tab = 'activity';
+
+    public function mount(Project $project, Task $task, AgentRun $run): void
+    {
+        $this->authorize('view', $project);
+        $this->authorize('view', $task);
+        $this->authorize('view', $run);
+
+        if ($task->project_id !== $project->id || $run->task_id !== $task->id || $run->project_id !== $project->id) {
+            abort(404);
+        }
+
+        $this->projectId = $project->id;
+        $this->taskId = $task->id;
+        $this->runId = $run->id;
+    }
+
+    #[Computed]
+    public function project(): Project
+    {
+        return Project::query()->findOrFail($this->projectId);
+    }
+
+    #[Computed]
+    public function task(): Task
+    {
+        return Task::query()
+            ->where('project_id', $this->projectId)
+            ->findOrFail($this->taskId);
+    }
+
+    #[Computed]
+    public function run(): AgentRun
+    {
+        return AgentRun::query()
+            ->where('project_id', $this->projectId)
+            ->where('task_id', $this->taskId)
+            ->with([
+                'companionDevice:id,name,platform,companion_version',
+                'events',
+                'permissions',
+            ])
+            ->findOrFail($this->runId);
+    }
+
+    #[Computed]
+    public function isActive(): bool
+    {
+        return $this->run->isActive();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    #[Computed]
+    public function viewData(): array
+    {
+        return app(AgentRunPresenter::class)->present($this->run);
+    }
+
+    public function setTab(string $tab): void
+    {
+        if (in_array($tab, ['activity', 'diff'], true)) {
+            $this->tab = $tab;
+        }
+    }
+
+    public function approvePermission(
+        int $permissionId,
+        DecideAgentRunPermissionAction $decidePermission,
+        AgentRunPresenter $presenter,
+    ): void {
+        $this->resetErrorBag('permission');
+
+        $run = $this->loadAuthorizedRun('decidePermission');
+        $permission = $run->permissions()->whereKey($permissionId)->firstOrFail();
+
+        $optionId = $presenter->allowOptionId($permission);
+        if ($optionId === null) {
+            $this->addError('permission', __('No allow option is available for this permission request.'));
+
+            return;
+        }
+
+        $this->submitPermissionDecision($decidePermission, $permission, $optionId);
+    }
+
+    public function denyPermission(
+        int $permissionId,
+        DecideAgentRunPermissionAction $decidePermission,
+        AgentRunPresenter $presenter,
+    ): void {
+        $this->resetErrorBag('permission');
+
+        $run = $this->loadAuthorizedRun('decidePermission');
+        $permission = $run->permissions()->whereKey($permissionId)->firstOrFail();
+
+        $optionId = $presenter->rejectOptionId($permission);
+        if ($optionId === null) {
+            $this->addError('permission', __('No deny option is available for this permission request.'));
+
+            return;
+        }
+
+        $this->submitPermissionDecision($decidePermission, $permission, $optionId);
+    }
+
+    public function cancelRun(CancelAgentRunAction $cancelRun): void
+    {
+        $this->resetErrorBag('run');
+
+        $run = $this->loadAuthorizedRun('cancel');
+
+        try {
+            $cancelRun(Auth::user(), $run);
+        } catch (BusinessRuleException $exception) {
+            $this->addError('run', $exception->getMessage());
+            Flux::toast($exception->getMessage(), variant: 'danger');
+            Flux::modal('confirm-cancel-agent-run-'.$this->runId)->close();
+
+            return;
+        }
+
+        $this->clearRunCaches();
+        Flux::modal('confirm-cancel-agent-run-'.$this->runId)->close();
+        Flux::toast(__('Run cancellation requested.'), variant: 'success');
+    }
+
+    private function loadAuthorizedRun(string $ability): AgentRun
+    {
+        $run = AgentRun::query()
+            ->where('project_id', $this->projectId)
+            ->where('task_id', $this->taskId)
+            ->findOrFail($this->runId);
+
+        $this->authorize($ability, $run);
+
+        return $run;
+    }
+
+    private function submitPermissionDecision(
+        DecideAgentRunPermissionAction $decidePermission,
+        \App\Models\AgentRunPermission $permission,
+        string $optionId,
+    ): void {
+        try {
+            $decidePermission(Auth::user(), $permission, $optionId);
+        } catch (BusinessRuleException $exception) {
+            $this->addError('permission', $exception->getMessage());
+            Flux::toast($exception->getMessage(), variant: 'danger');
+            $this->clearRunCaches();
+
+            return;
+        }
+
+        $this->clearRunCaches();
+    }
+
+    private function clearRunCaches(): void
+    {
+        unset($this->run, $this->isActive, $this->viewData);
+    }
+};
+?>
+
+@php
+    $project = $this->project;
+    $task = $this->task;
+    $run = $this->run;
+    $viewData = $this->viewData;
+    $timeline = $viewData['timeline'];
+    $pendingPermissions = $viewData['pendingPermissions'];
+    $diff = $viewData['diff'];
+    $diffStat = is_array($run->diff_stat) ? $run->diff_stat : null;
+    $diffFilesCount = $diffStat['files'] ?? $diffStat['files_changed'] ?? count($diff['files']);
+    $diffInsertions = (int) ($diffStat['insertions'] ?? 0);
+    $diffDeletions = (int) ($diffStat['deletions'] ?? 0);
+    $cancelModalName = 'confirm-cancel-agent-run-'.$run->id;
+    $checkoutCommand = "git checkout {$run->branch_name}";
+@endphp
+
+<div
+    @if ($this->isActive) wire:poll.2s @endif
+    class="max-w-7xl mx-auto w-full py-2 sm:py-4 space-y-6 min-w-0"
+>
+    {{-- Header Card --}}
+    <header class="bg-surface-card rounded-2xl border border-ghost shadow-ambient p-5 sm:p-6 space-y-4 min-w-0">
+        <nav aria-label="{{ __('Breadcrumb') }}" class="flex flex-wrap items-center gap-2 text-xs font-medium text-ink-muted">
+            <a href="{{ route('projects.show', $project) }}" wire:navigate class="hover:text-ink transition-colors truncate max-w-[12rem]">
+                {{ $project->name }}
+            </a>
+            <span aria-hidden="true">/</span>
+            <a href="{{ route('show.task', [$project, $task]) }}" wire:navigate class="hover:text-ink transition-colors truncate max-w-[16rem]">
+                {{ $task->title }}
+            </a>
+            <span aria-hidden="true">/</span>
+            <span class="px-2 py-0.5 rounded-full bg-brand-tint text-brand-deep dark:text-blue-300 font-semibold">
+                {{ __('Run #:id', ['id' => $run->id]) }}
+            </span>
+        </nav>
+
+        <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4 min-w-0">
+            <div class="space-y-1.5 min-w-0">
+                <div class="flex flex-wrap items-center gap-3">
+                    <h1 class="font-headline font-bold text-2xl sm:text-3xl text-ink tracking-tight break-words">
+                        {{ $task->title }}
+                    </h1>
+
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-semibold {{ $run->status->badgeClasses() }}">
+                        <span class="size-1.5 rounded-full shrink-0 {{ $run->status->dotClasses() }}" aria-hidden="true"></span>
+                        {{ __($run->status->label()) }}
+                    </span>
+                </div>
+
+                @if (filled($viewData['sessionTitle']))
+                    <p class="text-sm text-ink-muted break-words">
+                        {{ $viewData['sessionTitle'] }}
+                    </p>
+                @endif
+            </div>
+
+            @if ($run->isActive())
+                <div class="shrink-0 flex items-center gap-2">
+                    @if ($run->isCancelRequested())
+                        <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-low text-xs font-medium text-ink-muted">
+                            {{ __('Cancelling…') }}
+                        </span>
+                    @else
+                        <flux:modal.trigger :name="$cancelModalName">
+                            <flux:button
+                                type="button"
+                                size="sm"
+                                variant="danger"
+                                icon="x-mark"
+                                data-test="cancel-run-trigger"
+                                class="max-md:min-h-11"
+                            >
+                                {{ __('Cancel run') }}
+                            </flux:button>
+                        </flux:modal.trigger>
+                    @endif
+                </div>
+            @endif
+        </div>
+
+        <div
+            class="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-xs text-ink-muted min-w-0"
+            x-data="{
+                copiedBranch: false,
+                timer: null,
+                async copyBranch() {
+                    clearTimeout(this.timer);
+                    try {
+                        await navigator.clipboard.writeText(@js($run->branch_name));
+                        this.copiedBranch = true;
+                        this.timer = setTimeout(() => this.copiedBranch = false, 2000);
+                    } catch (e) {}
+                }
+            }"
+        >
+            <span class="inline-flex items-center gap-1.5 font-medium text-ink">
+                <flux:icon.cpu-chip class="size-4 text-accent-content" aria-hidden="true" />
+                {{ $run->agent->label() }}
+            </span>
+
+            @if ($run->companionDevice)
+                <span class="inline-flex items-center gap-1.5">
+                    <flux:icon.computer-desktop class="size-4" aria-hidden="true" />
+                    {{ $run->companionDevice->name }}
+                </span>
+            @endif
+
+            <span class="inline-flex items-center gap-1.5 rounded-lg bg-surface-low px-2 py-1 font-mono text-ink">
+                <flux:icon.code-bracket class="size-3.5 text-ink-muted" aria-hidden="true" />
+                <span>{{ $run->branch_name }}</span>
+                <button
+                    type="button"
+                    x-on:click="copyBranch()"
+                    aria-label="{{ __('Copy branch name') }}"
+                    class="ml-1 text-ink-muted hover:text-ink transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded"
+                >
+                    <flux:icon x-show="!copiedBranch" name="clipboard-document" variant="micro" class="size-3.5" aria-hidden="true" />
+                    <flux:icon x-show="copiedBranch" x-cloak name="check" variant="micro" class="size-3.5 text-emerald-500" aria-hidden="true" />
+                </button>
+            </span>
+
+            <span class="inline-flex items-center gap-1.5">
+                <flux:icon.clock class="size-4" aria-hidden="true" />
+                @if ($run->started_at)
+                    {{ __('Started :time', ['time' => $run->started_at->diffForHumans()]) }}
+                @else
+                    {{ __('Queued :time', ['time' => $run->created_at?->diffForHumans()]) }}
+                @endif
+            </span>
+        </div>
+
+        <flux:error name="run" />
+    </header>
+
+    {{-- Tabs --}}
+    <div class="flex items-center gap-6 border-b border-ghost px-1">
+        <button
+            type="button"
+            wire:click="setTab('activity')"
+            data-test="tab-activity"
+            @class([
+                'inline-flex items-center gap-2 pb-3 text-sm font-semibold border-b-2 transition-colors cursor-pointer max-md:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
+                'border-brand text-ink' => $tab === 'activity',
+                'border-transparent text-ink-muted hover:text-ink' => $tab !== 'activity',
+            ])
+        >
+            <span>{{ __('Activity') }}</span>
+            <span class="px-2 py-0.5 rounded-full text-xs bg-surface-high text-ink-muted tabular-nums">
+                {{ count($timeline) }}
+            </span>
+        </button>
+
+        <button
+            type="button"
+            wire:click="setTab('diff')"
+            data-test="tab-diff"
+            @class([
+                'inline-flex items-center gap-2 pb-3 text-sm font-semibold border-b-2 transition-colors cursor-pointer max-md:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
+                'border-brand text-ink' => $tab === 'diff',
+                'border-transparent text-ink-muted hover:text-ink' => $tab !== 'diff',
+            ])
+        >
+            <span>{{ __('Diff') }}</span>
+            @if ($diffStat !== null)
+                <span class="px-2 py-0.5 rounded-full text-xs bg-surface-low font-mono tabular-nums">
+                    <span class="text-emerald-600 dark:text-emerald-400">+{{ $diffInsertions }}</span>
+                    <span class="text-red-600 dark:text-red-400 ml-1">-{{ $diffDeletions }}</span>
+                </span>
+            @endif
+        </button>
+    </div>
+
+    {{-- Main Two-Column Content --}}
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start min-w-0">
+        {{-- Left Column: Activity or Diff --}}
+        <section class="lg:col-span-8 space-y-4 min-w-0">
+            @if ($tab === 'activity')
+                <flux:error name="permission" />
+
+                @if ($run->started_at || $run->created_at)
+                    <div class="flex items-center justify-center py-1">
+                        <span class="px-3 py-1 rounded-full bg-surface-low text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                            {{ __('Run initiated at :time', ['time' => ($run->started_at ?? $run->created_at)->format('H:i:s \U\T\C')]) }}
+                        </span>
+                    </div>
+                @endif
+
+                @if ($timeline === [] && $pendingPermissions === [])
+                    <div class="bg-surface-card rounded-2xl border border-ghost shadow-ambient p-8 text-center space-y-2">
+                        <p class="font-headline font-semibold text-base text-ink">
+                            {{ $run->isActive() ? __('Waiting for agent activity…') : __('No activity recorded for this run.') }}
+                        </p>
+                        @if ($run->isActive())
+                            <p class="text-sm text-ink-muted">
+                                {{ __('Updates appear automatically every 2 seconds while the companion runs Antigravity.') }}
+                            </p>
+                        @endif
+                    </div>
+                @endif
+
+                @foreach ($timeline as $entry)
+                    @if ($entry['type'] === 'message')
+                        <article
+                            wire:key="{{ $entry['key'] }}"
+                            class="bg-surface-card rounded-2xl border border-ghost shadow-ambient p-5 space-y-2.5 min-w-0"
+                        >
+                            <div class="flex items-center justify-between gap-3">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="size-7 rounded-lg bg-brand-tint text-accent-content flex items-center justify-center shrink-0">
+                                        <flux:icon.sparkles class="size-4" aria-hidden="true" />
+                                    </div>
+                                    <span class="font-headline font-semibold text-sm text-ink">
+                                        {{ $run->agent->label() }}
+                                    </span>
+                                </div>
+
+                                @if ($entry['timestamp'])
+                                    <span class="text-xs font-mono text-ink-subtle tabular-nums">{{ $entry['timestamp'] }}</span>
+                                @endif
+                            </div>
+
+                            <p class="text-sm text-ink leading-relaxed whitespace-pre-wrap break-words">{{ $entry['text'] }}</p>
+                        </article>
+                    @elseif ($entry['type'] === 'thought')
+                        <details
+                            wire:key="{{ $entry['key'] }}"
+                            data-thought-group="{{ $entry['groupNumber'] }}"
+                            class="bg-surface-card rounded-xl border border-ghost px-4 py-3 min-w-0"
+                        >
+                            <summary class="flex items-center justify-between gap-3 text-xs font-medium text-ink-muted cursor-pointer list-none select-none">
+                                <span class="inline-flex items-center gap-2">
+                                    <flux:icon.light-bulb class="size-4 text-accent-content shrink-0" aria-hidden="true" />
+                                    <span class="font-semibold text-ink">{{ __('Thinking') }}</span>
+                                    @if ($entry['chunks'] > 1)
+                                        <span class="text-ink-subtle">· {{ trans_choice(':count note|:count notes', $entry['chunks'], ['count' => $entry['chunks']]) }}</span>
+                                    @endif
+                                </span>
+
+                                <flux:icon.chevron-down class="size-4 text-ink-subtle shrink-0" aria-hidden="true" />
+                            </summary>
+
+                            <p class="mt-3 pt-3 border-t border-ghost text-sm text-ink-muted leading-relaxed whitespace-pre-wrap break-words">{{ $entry['text'] }}</p>
+                        </details>
+                    @elseif ($entry['type'] === 'tool_call')
+                        <div
+                            wire:key="{{ $entry['key'] }}"
+                            data-tool-call-id="{{ $entry['toolCallId'] }}"
+                            class="bg-surface-card rounded-xl border border-ghost px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 min-w-0"
+                        >
+                            <div class="flex items-center gap-3 min-w-0">
+                                <div class="size-8 rounded-lg bg-surface-low text-ink-muted flex items-center justify-center shrink-0">
+                                    @if ($entry['kind'] === 'edit')
+                                        <flux:icon.pencil-square class="size-4" aria-hidden="true" />
+                                    @else
+                                        <flux:icon.command-line class="size-4" aria-hidden="true" />
+                                    @endif
+                                </div>
+
+                                <div class="min-w-0 space-y-0.5">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <span class="text-sm font-medium text-ink break-words">{{ $entry['title'] }}</span>
+                                        <span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface-low text-ink-muted uppercase">
+                                            {{ $entry['kind'] }}
+                                        </span>
+                                    </div>
+
+                                    @if ($entry['kind'] === 'edit' && filled($entry['filePath']))
+                                        <p class="font-mono text-xs text-ink-muted break-all">{{ $entry['filePath'] }}</p>
+                                    @endif
+                                </div>
+                            </div>
+
+                            <span @class([
+                                'px-2.5 py-0.5 rounded-full text-xs font-medium shrink-0',
+                                'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' => $entry['statusKey'] === 'completed',
+                                'bg-brand-tint text-brand-deep dark:bg-blue-950/60 dark:text-blue-300' => $entry['statusKey'] === 'in_progress',
+                                'bg-danger-tint text-danger dark:bg-red-950/60 dark:text-red-300' => in_array($entry['statusKey'], ['failed', 'error'], true),
+                                'bg-surface-low text-ink-muted' => ! in_array($entry['statusKey'], ['completed', 'in_progress', 'failed', 'error'], true),
+                            ])>
+                                {{ __($entry['statusLabel']) }}
+                            </span>
+                        </div>
+                    @elseif ($entry['type'] === 'permission')
+                        <div
+                            wire:key="{{ $entry['key'] }}"
+                            class="bg-surface-card rounded-xl border border-ghost px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 min-w-0"
+                        >
+                            <div class="flex items-center gap-3 min-w-0">
+                                <div class="size-8 rounded-lg bg-surface-low text-ink-muted flex items-center justify-center shrink-0">
+                                    <flux:icon.shield-check class="size-4" aria-hidden="true" />
+                                </div>
+
+                                <div class="min-w-0 space-y-0.5">
+                                    <p class="font-mono text-xs sm:text-sm text-ink break-all">{{ $entry['title'] }}</p>
+                                    @if ($entry['timestamp'])
+                                        <p class="text-[11px] text-ink-subtle tabular-nums">{{ $entry['timestamp'] }}</p>
+                                    @endif
+                                </div>
+                            </div>
+
+                            <span class="px-2.5 py-0.5 rounded-full border text-xs font-semibold shrink-0 {{ $entry['status']->badgeClasses() }}">
+                                {{ __($entry['statusLabel']) }}
+                            </span>
+                        </div>
+                    @endif
+                @endforeach
+
+                {{-- Pending Command Approval Cards --}}
+                @foreach ($pendingPermissions as $permission)
+                    @php
+                        $expiresTimestamp = $permission->expires_at->timestamp;
+                    @endphp
+                    <div
+                        wire:key="pending-permission-{{ $permission->id }}"
+                        class="bg-surface-card rounded-2xl border border-amber-300/80 dark:border-amber-700/70 border-l-4 border-l-amber-500 shadow-ambient p-5 space-y-4 min-w-0"
+                        x-data="{
+                            copiedCommand: false,
+                            expiresAt: {{ $expiresTimestamp }},
+                            nowSeconds: Math.floor(Date.now() / 1000),
+                            timer: null,
+                            init() {
+                                this.timer = setInterval(() => {
+                                    this.nowSeconds = Math.floor(Date.now() / 1000);
+                                }, 1000);
+                            },
+                            destroy() {
+                                if (this.timer) clearInterval(this.timer);
+                            },
+                            remainingText() {
+                                const remaining = Math.max(0, this.expiresAt - this.nowSeconds);
+                                if (remaining === 0) return '00:00';
+                                const mins = String(Math.floor(remaining / 60)).padStart(2, '0');
+                                const secs = String(remaining % 60).padStart(2, '0');
+                                return `${mins}:${secs}`;
+                            },
+                            async copyCommand() {
+                                try {
+                                    await navigator.clipboard.writeText(@js($permission->title));
+                                    this.copiedCommand = true;
+                                    setTimeout(() => this.copiedCommand = false, 2000);
+                                } catch (e) {}
+                            }
+                        }"
+                    >
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <div class="size-8 rounded-lg bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                                    <flux:icon.command-line class="size-4" aria-hidden="true" />
+                                </div>
+                                <h2 class="font-headline font-semibold text-base text-ink">
+                                    {{ __('Antigravity wants to run a command') }}
+                                </h2>
+                            </div>
+
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-xs font-semibold">
+                                <span class="size-1.5 rounded-full bg-amber-500" aria-hidden="true"></span>
+                                {{ __('Awaiting approval') }}
+                            </span>
+                        </div>
+
+                        <div class="rounded-xl bg-zinc-900 dark:bg-zinc-950 text-zinc-100 px-4 py-3 flex items-center justify-between gap-3 min-w-0">
+                            <code class="font-mono text-xs sm:text-sm overflow-x-auto whitespace-nowrap">{{ $permission->title }}</code>
+
+                            <button
+                                type="button"
+                                x-on:click="copyCommand()"
+                                aria-label="{{ __('Copy command') }}"
+                                class="shrink-0 inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+                            >
+                                <flux:icon x-show="!copiedCommand" name="clipboard-document" variant="micro" class="size-3.5" aria-hidden="true" />
+                                <flux:icon x-show="copiedCommand" x-cloak name="check" variant="micro" class="size-3.5 text-emerald-400" aria-hidden="true" />
+                            </button>
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-between gap-3 text-xs text-ink-muted">
+                            <span class="inline-flex items-center gap-1.5">
+                                <flux:icon.shield-check class="size-4 text-accent-content shrink-0" aria-hidden="true" />
+                                {{ __('Runs on your computer inside the run\'s worktree.') }}
+                            </span>
+
+                            <span class="inline-flex items-center gap-1.5 font-medium tabular-nums">
+                                <flux:icon.clock class="size-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
+                                <span>
+                                    {{ __('Auto-deny in') }}
+                                    <span class="text-amber-700 dark:text-amber-300 font-semibold" x-text="remainingText()">
+                                        {{ gmdate('i:s', (int) max(0, now()->diffInSeconds($permission->expires_at, false))) }}
+                                    </span>
+                                </span>
+                            </span>
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+                            <flux:button
+                                type="button"
+                                variant="ghost"
+                                wire:click="denyPermission({{ $permission->id }})"
+                                data-test="deny-permission-{{ $permission->id }}"
+                                class="max-md:min-h-11"
+                            >
+                                {{ __('Deny') }}
+                            </flux:button>
+
+                            <flux:button
+                                type="button"
+                                variant="primary"
+                                icon="play"
+                                wire:click="approvePermission({{ $permission->id }})"
+                                data-test="allow-permission-{{ $permission->id }}"
+                                class="max-md:min-h-11"
+                            >
+                                {{ __('Allow') }}
+                            </flux:button>
+                        </div>
+                    </div>
+                @endforeach
+            @else
+                {{-- Diff Tab --}}
+                @if ($diff['isTruncated'])
+                    <flux:callout variant="warning" icon="exclamation-triangle" inline>
+                        <flux:callout.text>
+                            {{ __('The unified diff was truncated at 256 KB. Inspect the full diff locally in your run worktree.') }}
+                        </flux:callout.text>
+                    </flux:callout>
+                @endif
+
+                @if (! $diff['hasDiff'])
+                    <div class="bg-surface-card rounded-2xl border border-ghost shadow-ambient p-8 text-center">
+                        <p class="text-sm text-ink-muted">
+                            {{ __('No diff recorded for this run yet.') }}
+                        </p>
+                    </div>
+                @else
+                    <div class="bg-surface-card rounded-2xl border border-ghost shadow-ambient overflow-hidden">
+                        <div class="overflow-x-auto font-mono text-xs leading-5 py-3">
+                            @foreach ($diff['lines'] as $lineIndex => $line)
+                                <div
+                                    wire:key="diff-line-{{ $lineIndex }}"
+                                    @class([
+                                        'px-4 whitespace-pre',
+                                        'bg-emerald-50/80 dark:bg-emerald-950/35 text-emerald-800 dark:text-emerald-300' => $line['type'] === 'add',
+                                        'bg-red-50/80 dark:bg-red-950/35 text-red-800 dark:text-red-300' => $line['type'] === 'remove',
+                                        'bg-brand-tint/50 dark:bg-surface-high text-brand-deep dark:text-blue-300' => $line['type'] === 'hunk',
+                                        'text-ink-muted font-semibold bg-surface-low/60 dark:bg-surface-low' => $line['type'] === 'header',
+                                        'text-ink' => $line['type'] === 'context',
+                                    ])
+                                >{{ $line['content'] === '' ? ' ' : $line['content'] }}</div>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
+            @endif
+        </section>
+
+        {{-- Right Sidebar Cards --}}
+        <aside class="lg:col-span-4 space-y-5 min-w-0">
+            @if ($run->status === AgentRunStatus::Failed && filled($run->failure_reason))
+                <div class="bg-danger-tint/70 dark:bg-red-950/40 rounded-2xl border border-red-200 dark:border-red-900 p-5 space-y-2">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-danger dark:text-red-300">
+                        {{ __('Failure reason') }}
+                    </h2>
+                    <p class="text-sm text-ink whitespace-pre-wrap break-words">{{ $run->failure_reason }}</p>
+                </div>
+            @endif
+
+            {{-- Changes Card --}}
+            <div class="bg-surface-card rounded-2xl border border-ghost shadow-ambient p-5 space-y-4 min-w-0">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                        {{ __('Changes') }}
+                    </h2>
+
+                    @if ($diffStat !== null || $diff['files'] !== [])
+                        <span class="text-xs font-mono text-ink-muted tabular-nums">
+                            {{ trans_choice(':count file|:count files', $diffFilesCount, ['count' => $diffFilesCount]) }}
+                            · <span class="text-emerald-600 dark:text-emerald-400">+{{ $diffInsertions }}</span>
+                            <span class="text-red-600 dark:text-red-400">-{{ $diffDeletions }}</span>
+                        </span>
+                    @endif
+                </div>
+
+                @if ($diff['files'] === [])
+                    <p class="text-sm text-ink-muted">
+                        {{ __('No file changes recorded yet.') }}
+                    </p>
+                @else
+                    <ul class="space-y-2">
+                        @foreach ($diff['files'] as $file)
+                            <li wire:key="changed-file-{{ $file['path'] }}" class="flex items-center justify-between gap-2 text-xs min-w-0">
+                                <span class="font-mono text-ink truncate">{{ $file['path'] }}</span>
+                                <span class="font-mono shrink-0 tabular-nums">
+                                    <span class="text-emerald-600 dark:text-emerald-400">+{{ $file['insertions'] }}</span>
+                                    <span class="text-red-600 dark:text-red-400 ml-1">-{{ $file['deletions'] }}</span>
+                                </span>
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
+            </div>
+
+            {{-- Usage Card --}}
+            <div class="bg-surface-card rounded-2xl border border-ghost shadow-ambient p-5 space-y-2 min-w-0">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                    {{ __('Usage') }}
+                </h2>
+
+                <div>
+                    <div class="font-headline font-bold text-3xl text-ink tabular-nums">
+                        {{ $viewData['totalTokens'] !== null ? number_format($viewData['totalTokens']) : '—' }}
+                    </div>
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted mt-0.5">
+                        {{ __('Total tokens') }}
+                    </p>
+                </div>
+            </div>
+
+            {{-- Branch Card --}}
+            <div
+                class="bg-surface-card rounded-2xl border border-ghost shadow-ambient p-5 space-y-3 min-w-0"
+                x-data="{
+                    copiedCheckout: false,
+                    timer: null,
+                    async copyCheckout() {
+                        clearTimeout(this.timer);
+                        try {
+                            await navigator.clipboard.writeText(@js($checkoutCommand));
+                            this.copiedCheckout = true;
+                            this.timer = setTimeout(() => this.copiedCheckout = false, 2000);
+                        } catch (e) {}
+                    }
+                }"
+            >
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                    {{ __('Branch') }}
+                </h2>
+
+                <p class="text-sm text-ink-muted">
+                    {{ __('Review and merge changes locally on your computer:') }}
+                </p>
+
+                <div class="rounded-xl bg-zinc-900 dark:bg-zinc-950 text-zinc-100 px-3.5 py-2.5 flex items-center justify-between gap-2 min-w-0">
+                    <code class="font-mono text-xs overflow-x-auto whitespace-nowrap">{{ $checkoutCommand }}</code>
+
+                    <button
+                        type="button"
+                        x-on:click="copyCheckout()"
+                        aria-label="{{ __('Copy checkout command') }}"
+                        class="shrink-0 inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+                    >
+                        <flux:icon x-show="!copiedCheckout" name="clipboard-document" variant="micro" class="size-3.5" aria-hidden="true" />
+                        <flux:icon x-show="copiedCheckout" x-cloak name="check" variant="micro" class="size-3.5 text-emerald-400" aria-hidden="true" />
+                    </button>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    {{-- Cancel Confirmation Modal --}}
+    @if ($run->isActive() && ! $run->isCancelRequested())
+        <flux:modal :name="$cancelModalName" class="w-[calc(100vw-2rem)] max-w-md border-t-4 border-t-brand">
+            <div class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Cancel agent run?') }}</flux:heading>
+                    <flux:text class="mt-2">
+                        {{ __('This will ask your companion to stop Antigravity on branch :branch.', ['branch' => $run->branch_name]) }}
+                    </flux:text>
+                </div>
+
+                <div class="flex justify-end gap-2">
+                    <flux:modal.close>
+                        <flux:button type="button" variant="ghost" class="max-md:min-h-11">
+                            {{ __('Keep running') }}
+                        </flux:button>
+                    </flux:modal.close>
+
+                    <flux:button
+                        type="button"
+                        variant="danger"
+                        wire:click="cancelRun"
+                        data-test="confirm-cancel-run-button"
+                        class="max-md:min-h-11"
+                    >
+                        {{ __('Cancel run') }}
+                    </flux:button>
+                </div>
+            </div>
+        </flux:modal>
+    @endif
+</div>

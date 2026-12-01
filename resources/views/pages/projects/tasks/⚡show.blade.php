@@ -1,10 +1,13 @@
 <?php
 
+use App\Enums\AgentRunStatus;
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
 use App\Livewire\Forms\TaskForm;
 use App\Models\Project;
 use App\Models\Task;
+use Illuminate\Database\Eloquent\Collection;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -27,6 +30,18 @@ class extends Component {
         $this->task = $task;
 
         $this->form->setTask($task);
+    }
+
+    /**
+     * @return Collection<int, \App\Models\AgentRun>
+     */
+    #[Computed]
+    public function agentRuns(): Collection
+    {
+        return $this->task->agentRuns()
+            ->with('companionDevice:id,name')
+            ->latest('id')
+            ->get();
     }
 
     public function save(): void
@@ -94,7 +109,23 @@ class extends Component {
         </div>
 
         <div>
-            <flux:heading size="xl" level="1">{{ $task->title }}</flux:heading>
+            <div class="flex flex-wrap items-start justify-between gap-4">
+                <flux:heading size="xl" level="1" class="min-w-0 flex-1">{{ $task->title }}</flux:heading>
+
+                <flux:modal.trigger :name="'run-with-agent-'.$task->id">
+                    <flux:button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        icon="command-line"
+                        data-test="run-with-agent-button"
+                        class="shrink-0 max-md:min-h-11"
+                    >
+                        {{ __('Run with agent') }}
+                    </flux:button>
+                </flux:modal.trigger>
+            </div>
+
             @if(filled($task->description))
                 <div class="mt-4 markdown-content">
                     {!! $task->description_html !!}
@@ -116,6 +147,55 @@ class extends Component {
             </div>
         @endif
     </flux:card>
+
+    @if ($this->agentRuns->isNotEmpty())
+        <flux:card class="space-y-4">
+            <div class="flex items-center justify-between gap-3">
+                <flux:heading size="lg">{{ __('Agent runs') }}</flux:heading>
+                <span class="text-xs text-ink-muted tabular-nums">
+                    {{ trans_choice(':count run|:count runs', $this->agentRuns->count(), ['count' => $this->agentRuns->count()]) }}
+                </span>
+            </div>
+
+            <div class="flex flex-col gap-2">
+                @foreach ($this->agentRuns as $agentRun)
+                    @php
+                        $runDiffStat = is_array($agentRun->diff_stat) ? $agentRun->diff_stat : null;
+                    @endphp
+                    <a
+                        wire:key="task-agent-run-{{ $agentRun->id }}"
+                        href="{{ route('show.agent-run', [$project, $task, $agentRun]) }}"
+                        wire:navigate
+                        class="rounded-xl border border-ghost bg-surface-low/50 hover:bg-surface-low px-4 py-3 flex flex-wrap items-center justify-between gap-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    >
+                        <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+                            <span class="font-mono text-xs font-semibold text-ink">#{{ $agentRun->id }}</span>
+
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-xs font-semibold {{ $agentRun->status->badgeClasses() }}">
+                                <span class="size-1.5 rounded-full shrink-0 {{ $agentRun->status->dotClasses() }}" aria-hidden="true"></span>
+                                {{ __($agentRun->status->label()) }}
+                            </span>
+
+                            @if ($agentRun->companionDevice)
+                                <span class="text-xs text-ink-muted truncate">{{ $agentRun->companionDevice->name }}</span>
+                            @endif
+                        </div>
+
+                        <div class="flex items-center gap-3 text-xs text-ink-muted shrink-0">
+                            @if ($agentRun->status === AgentRunStatus::Completed && $runDiffStat !== null)
+                                <span class="font-mono tabular-nums">
+                                    <span class="text-emerald-600 dark:text-emerald-400">+{{ (int) ($runDiffStat['insertions'] ?? 0) }}</span>
+                                    <span class="text-red-600 dark:text-red-400 ml-1">-{{ (int) ($runDiffStat['deletions'] ?? 0) }}</span>
+                                </span>
+                            @endif
+
+                            <span>{{ $agentRun->created_at?->diffForHumans() }}</span>
+                        </div>
+                    </a>
+                @endforeach
+            </div>
+        </flux:card>
+    @endif
 
     <!-- Edit Task Form Card -->
     <flux:card>
@@ -189,6 +269,8 @@ class extends Component {
             </div>
         </div>
     </flux:modal>
+
+    <livewire:projects.tasks.run-with-agent-modal :project="$project" :task="$task" :key="'run-with-agent-'.$task->id" />
 
     @persist('toast')
         <flux:toast />

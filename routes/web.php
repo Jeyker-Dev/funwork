@@ -51,6 +51,13 @@ Route::middleware(['auth', 'verified', RememberLastVisitedProject::class])->grou
         ->can('view', 'project')
         ->can('view', 'task');
 
+    Route::livewire('/projects/{project}/tasks/{task}/runs/{run}', 'pages::projects.tasks.runs.show')
+        ->name('show.agent-run')
+        ->scopeBindings()
+        ->can('view', 'project')
+        ->can('view', 'task')
+        ->can('view', 'run');
+
     Route::livewire('/projects/{project}/notebooks', 'pages::projects.notebooks.index')
         ->can('view', 'project')
         ->name('project.notebooks');

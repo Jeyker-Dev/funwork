@@ -7,6 +7,7 @@ use Database\Factories\CompanionDeviceFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -131,13 +132,35 @@ class CompanionDevice extends Model
 
     public function hasDetectedAgent(CompanionAgentCli $cli): bool
     {
+        return $this->detectedAgentVersion($cli) !== null;
+    }
+
+    public function detectedAgentVersion(CompanionAgentCli $cli): ?string
+    {
         foreach ($this->agents ?? [] as $agent) {
             if (is_array($agent) && ($agent['name'] ?? null) === $cli->value) {
-                return true;
+                $version = trim((string) ($agent['version'] ?? ''));
+
+                return $version !== '' ? $version : '';
             }
         }
 
-        return false;
+        return null;
+    }
+
+    /**
+     * @return Collection<int, self>
+     */
+    public static function readyForProjectAndAgent(User $user, Project $project, CompanionAgentCli $cli): Collection
+    {
+        return self::query()
+            ->where('user_id', $user->id)
+            ->online()
+            ->latest('last_seen_at')
+            ->latest('id')
+            ->get(['id', 'user_id', 'name', 'platform', 'companion_version', 'agents', 'linked_project_ids', 'last_seen_at', 'revoked_at'])
+            ->filter(static fn (self $device): bool => $device->hasLinkedProject($project) && $device->hasDetectedAgent($cli))
+            ->values();
     }
 
     /**
