@@ -90,7 +90,7 @@ new class extends Component {
 
         <div
             class="relative bg-surface-card rounded-2xl p-6 sm:p-7 border border-ghost shadow-ambient transition-shadow duration-200 hover:shadow-md cursor-pointer min-w-0"
-            x-on:click="window.location='{{ route('show.task', ['project' => $project, 'task' => $task->id]) }}'">
+            x-on:click="window.location='{{ route('project.tasks', ['project' => $project, 'task' => $task->id]) }}'">
             <span class="absolute left-0 top-0 h-full w-1.5 rounded-l-2xl {{ $accentBar }}"></span>
 
             <div class="pl-3">

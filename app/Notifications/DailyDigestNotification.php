@@ -147,7 +147,7 @@ class DailyDigestNotification extends Notification
             'project_name' => $task->projectName(),
             'title' => $task->title,
             'due_date' => $task->due_date?->format('Y-m-d'),
-            'url' => route('show.task', [
+            'url' => route('project.tasks', [
                 'project' => $task->project_id,
                 'task' => $task->id,
             ]),

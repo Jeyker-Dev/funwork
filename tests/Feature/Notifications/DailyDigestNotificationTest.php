@@ -210,9 +210,9 @@ it('includes task and project inbox deep links in database payload sections', fu
     $digest = app(BuildDailyDigestAction::class)($user);
     $payload = (new DailyDigestNotification($digest))->toDatabase($user);
 
-    expect($payload['sections']['overdue_tasks'][0]['url'])->toBe(route('show.task', ['project' => $project->id, 'task' => $overdueTask->id]))
-        ->and($payload['sections']['today_tasks'][0]['url'])->toBe(route('show.task', ['project' => $project->id, 'task' => $todayTask->id]))
-        ->and($payload['sections']['upcoming_tasks'][0]['url'])->toBe(route('show.task', ['project' => $project->id, 'task' => $upcomingTask->id]))
+    expect($payload['sections']['overdue_tasks'][0]['url'])->toBe(route('project.tasks', ['project' => $project->id, 'task' => $overdueTask->id]))
+        ->and($payload['sections']['today_tasks'][0]['url'])->toBe(route('project.tasks', ['project' => $project->id, 'task' => $todayTask->id]))
+        ->and($payload['sections']['upcoming_tasks'][0]['url'])->toBe(route('project.tasks', ['project' => $project->id, 'task' => $upcomingTask->id]))
         ->and($payload['sections']['inbox_items'][0]['url'])->toBe(route('project.inbox', ['project' => $project->id]))
         ->and($payload['sections']['inbox_items'][0]['id'])->toBe($inboxItem->id);
 });
@@ -327,11 +327,11 @@ it('formats mail message with summary, sections, deep links, and notifications b
         ->and($mail->actionUrl)->toBe(route('notifications.index'))
         ->and($html)->toContain('You have 1 overdue task, 1 task due today, 1 upcoming task and 1 inbox item.')
         ->and($html)->toContain('[Backend] Fix overdue sync')
-        ->and($html)->toContain(route('show.task', ['project' => $project->id, 'task' => $overdueTask->id]))
+        ->and($html)->toContain(route('project.tasks', ['project' => $project->id, 'task' => $overdueTask->id]))
         ->and($html)->toContain('Ship daily digest email')
-        ->and($html)->toContain(route('show.task', ['project' => $project->id, 'task' => $todayTask->id]))
+        ->and($html)->toContain(route('project.tasks', ['project' => $project->id, 'task' => $todayTask->id]))
         ->and($html)->toContain('Review Brevo quota')
-        ->and($html)->toContain(route('show.task', ['project' => $project->id, 'task' => $upcomingTask->id]))
+        ->and($html)->toContain(route('project.tasks', ['project' => $project->id, 'task' => $upcomingTask->id]))
         ->and($html)->toContain('Follow up on sender domain')
         ->and($html)->toContain(route('project.inbox', ['project' => $project->id]))
         ->and($html)->toContain(route('notifications.index'));

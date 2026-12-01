@@ -66,6 +66,17 @@ class AgentRunPermission extends Model
      * @param  Builder<self>  $query
      * @return Builder<self>
      */
+    public function scopeActivePending(Builder $query): Builder
+    {
+        return $query
+            ->where('status', AgentPermissionStatus::Pending)
+            ->where('expires_at', '>', now());
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
     public function scopeExpiredPending(Builder $query): Builder
     {
         return $query

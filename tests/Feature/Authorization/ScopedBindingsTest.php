@@ -73,6 +73,6 @@ test('matching nested resources still resolve', function () {
     ]);
     $pageA = createPage($notebookA, $this->user);
 
-    $this->get(route('show.task', [$this->projectA, $taskA]))->assertOk();
+    $this->get(route('show.task', [$this->projectA, $taskA]))->assertRedirect(route('project.tasks', ['project' => $this->projectA, 'task' => $taskA->id]));
     $this->get(route('project.notebooks.pages.edit', [$this->projectA, $notebookA, $pageA]))->assertOk();
 });

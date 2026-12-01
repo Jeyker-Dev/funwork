@@ -7,7 +7,7 @@ use App\Models\Task;
 use App\Models\User;
 use Livewire\Livewire;
 
-test('owner can render task detail page and see initial data', function () {
+test('owner can mount task detail panel and see initial form data', function () {
     $user = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $user->id]);
     $task = Task::factory()->create([
@@ -21,9 +21,8 @@ test('owner can render task detail page and see initial data', function () {
     $task->users()->attach($user->id);
 
     Livewire::actingAs($user)
-        ->test('pages::projects.tasks.show', ['project' => $project, 'task' => $task])
+        ->test('projects.tasks.task-detail-panel', ['project' => $project, 'taskId' => $task->id])
         ->assertOk()
-        ->assertSee('Initial Title')
         ->assertSee('Initial Description')
         ->assertSee('Todo')
         ->assertSee('Medium')
@@ -35,7 +34,7 @@ test('owner can render task detail page and see initial data', function () {
         ->assertSet('form.assignedUserIds', [$user->id]);
 });
 
-test('owner successfully edits task fields and changes persist in database', function () {
+test('owner successfully edits task fields in detail panel and changes persist in database', function () {
     $user = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $user->id]);
     $task = Task::factory()->create([
@@ -48,7 +47,7 @@ test('owner successfully edits task fields and changes persist in database', fun
     ]);
 
     Livewire::actingAs($user)
-        ->test('pages::projects.tasks.show', ['project' => $project, 'task' => $task])
+        ->test('projects.tasks.task-detail-panel', ['project' => $project, 'taskId' => $task->id])
         ->set('form.title', 'Updated Task Title')
         ->set('form.description', 'Updated Task Description')
         ->set('form.status', TaskStatus::Done->value)
@@ -76,7 +75,7 @@ test('owner successfully edits task fields and changes persist in database', fun
         ->and($task->users->pluck('id')->all())->toBe([$user->id]);
 });
 
-test('submitting invalid status or priority fails validation and does not alter record', function () {
+test('submitting invalid status or priority in detail panel fails validation and does not alter record', function () {
     $user = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $user->id]);
     $task = Task::factory()->create([
@@ -88,7 +87,7 @@ test('submitting invalid status or priority fails validation and does not alter 
     ]);
 
     Livewire::actingAs($user)
-        ->test('pages::projects.tasks.show', ['project' => $project, 'task' => $task])
+        ->test('projects.tasks.task-detail-panel', ['project' => $project, 'taskId' => $task->id])
         ->set('form.status', 'InvalidStatusValue')
         ->set('form.priority', 'InvalidPriorityValue')
         ->call('save')
@@ -100,7 +99,7 @@ test('submitting invalid status or priority fails validation and does not alter 
         ->and($task->priority)->toBe(TaskPriority::Low);
 });
 
-test('unauthorized user receives 403 forbidden when attempting to mount or invoke save directly', function () {
+test('unauthorized user receives 403 forbidden when attempting to mount detail panel', function () {
     $owner = User::factory()->create();
     $intruder = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $owner->id]);
@@ -113,7 +112,7 @@ test('unauthorized user receives 403 forbidden when attempting to mount or invok
     ]);
 
     Livewire::actingAs($intruder)
-        ->test('pages::projects.tasks.show', ['project' => $project, 'task' => $task])
+        ->test('projects.tasks.task-detail-panel', ['project' => $project, 'taskId' => $task->id])
         ->assertForbidden();
 
     $task->refresh();
@@ -144,21 +143,38 @@ test('tasks index page renders successfully via route and component with project
         ->assertDontSee('Organized.');
 });
 
-test('task detail HTTP route renders successfully with project sidebar', function () {
-    $user = User::factory()->create();
-    $project = Project::factory()->create(['owner_id' => $user->id]);
+test('show.task route redirects 302 to project.tasks with task query param and enforces authz', function () {
+    $owner = User::factory()->create();
+    $intruder = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $owner->id]);
+    $otherProject = Project::factory()->create(['owner_id' => $owner->id]);
     $task = Task::factory()->create([
         'project_id' => $project->id,
-        'title' => 'Sidebar Task Check',
+        'title' => 'Redirected Task Check',
         'status' => TaskStatus::Todo,
         'priority' => TaskPriority::Medium,
     ]);
+    $otherTask = Task::factory()->create(['project_id' => $otherProject->id]);
 
-    $response = $this->actingAs($user)->get(route('show.task', [$project, $task]));
-    $response->assertOk()
-        ->assertSee('Sidebar Task Check')
-        ->assertSee('Edit Task')
-        ->assertSee('Save changes')
+    $this->get(route('show.task', [$project, $task]))
+        ->assertRedirect(route('login'));
+
+    $this->actingAs($intruder)
+        ->get(route('show.task', [$project, $task]))
+        ->assertForbidden();
+
+    $this->actingAs($owner)
+        ->get(route('show.task', [$project, $otherTask]))
+        ->assertNotFound();
+
+    $this->actingAs($owner)
+        ->get(route('show.task', [$project, $task]))
+        ->assertRedirect(route('project.tasks', ['project' => $project, 'task' => $task->id]));
+
+    $this->actingAs($owner)
+        ->get(route('project.tasks', ['project' => $project, 'task' => $task->id]))
+        ->assertOk()
+        ->assertSee('Redirected Task Check')
         ->assertSee(route('projects.show', ['project' => $project]))
         ->assertSee(route('project.inbox', ['project' => $project]))
         ->assertSee(route('project.tasks', ['project' => $project]))
@@ -166,7 +182,7 @@ test('task detail HTTP route renders successfully with project sidebar', functio
         ->assertSee(route('project.files', ['project' => $project]));
 });
 
-test('owner can delete task, cascades task_user rows and redirects to project tasks', function () {
+test('owner can delete task from detail panel and cascade task_user rows', function () {
     $user = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $user->id]);
     $task = Task::factory()->create([
@@ -181,35 +197,17 @@ test('owner can delete task, cascades task_user rows and redirects to project ta
     $this->assertDatabaseHas('task_user', ['task_id' => $task->id, 'user_id' => $assignedUser->id]);
 
     Livewire::actingAs($user)
-        ->test('pages::projects.tasks.show', ['project' => $project, 'task' => $task])
+        ->test('projects.tasks.task-detail-panel', ['project' => $project, 'taskId' => $task->id])
         ->assertSee('Delete task')
-        ->call('delete')
-        ->assertRedirect(route('project.tasks', $project));
+        ->call('requestDelete')
+        ->call('deleteTask')
+        ->assertDispatched('task-deleted');
 
     $this->assertDatabaseMissing('tasks', ['id' => $task->id]);
     $this->assertDatabaseMissing('task_user', ['task_id' => $task->id]);
 });
 
-test('unauthorized user receives 403 forbidden when mounting component and task persists in database', function () {
-    $owner = User::factory()->create();
-    $intruder = User::factory()->create();
-    $project = Project::factory()->create(['owner_id' => $owner->id]);
-    $task = Task::factory()->create([
-        'project_id' => $project->id,
-        'title' => 'Intruder Cannot Touch',
-    ]);
-
-    Livewire::actingAs($intruder)
-        ->test('pages::projects.tasks.show', ['project' => $project, 'task' => $task])
-        ->assertForbidden();
-
-    $this->assertDatabaseHas('tasks', [
-        'id' => $task->id,
-        'title' => 'Intruder Cannot Touch',
-    ]);
-});
-
-test('task detail page renders markdown html while form preserves raw markdown', function () {
+test('task detail panel renders markdown html while form preserves raw markdown', function () {
     $user = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $user->id]);
     $rawMarkdown = "# Implementation Plan\n\nThis is **crucial**.\n\n```bash\nphp artisan test\n```";
@@ -221,7 +219,7 @@ test('task detail page renders markdown html while form preserves raw markdown',
     ]);
 
     Livewire::actingAs($user)
-        ->test('pages::projects.tasks.show', ['project' => $project, 'task' => $task])
+        ->test('projects.tasks.task-detail-panel', ['project' => $project, 'taskId' => $task->id])
         ->assertOk()
         ->assertSeeHtml('<h1>Implementation Plan</h1>')
         ->assertSeeHtml('<strong>crucial</strong>')

@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Livewire\Component;
 
 new class extends Component
@@ -38,6 +39,12 @@ new class extends Component
         $this->projectId = $project->id;
         $this->taskId = $task->id;
         $this->deviceId = $this->readyDevices->first()?->id;
+    }
+
+    #[On('task-updated')]
+    public function refreshTask(): void
+    {
+        unset($this->task, $this->promptPreview);
     }
 
     #[Computed]

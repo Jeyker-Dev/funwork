@@ -13,6 +13,7 @@ use App\Models\Project;
 use App\Models\Task;
 use App\Models\User;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 function makeReadyDevice(User $user, Project $project, array $overrides = []): CompanionDevice
@@ -29,7 +30,7 @@ function makeReadyDevice(User $user, Project $project, array $overrides = []): C
     ], $overrides));
 }
 
-it('shows Run with agent on the task page, filters ready computers strictly, starts a run and redirects', function () {
+it('shows Run with agent in the task panel, filters ready computers strictly, starts a run and redirects', function () {
     $this->freezeSecond();
 
     $user = User::factory()->create();
@@ -54,9 +55,12 @@ it('shows Run with agent on the task page, filters ready computers strictly, sta
     makeReadyDevice($otherUser, $project, ['name' => 'other-user-box']);
 
     $this->actingAs($user)
-        ->get(route('show.task', [$project, $task]))
+        ->get(route('project.tasks', ['project' => $project, 'task' => $task->id]))
         ->assertOk()
+        ->assertSeeLivewire('projects.tasks.task-detail-panel')
         ->assertSee('Run with agent')
+        ->assertSeeHtml('data-test="run-with-agent-button"')
+        ->assertSeeHtml('aria-label="Run with agent"')
         ->assertSeeLivewire('projects.tasks.run-with-agent-modal');
 
     $modal = Livewire::actingAs($user)
@@ -116,43 +120,163 @@ it('shows the link empty state when no device is ready and surfaces StartAgentRu
         ->assertHasErrors(['deviceId']);
 });
 
-it('lists only the current task runs newest first on the task page with status, diff stat, and run links', function () {
+it('shows an empty state in the task panel when the user has no runs for the task', function () {
     $user = User::factory()->create();
+    $otherUser = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create(['title' => 'Fresh task']);
+    $otherDevice = makeReadyDevice($otherUser, $project, ['name' => 'other-box']);
+
+    // Run belonging to another user should not be visible or counted.
+    AgentRun::factory()->for($otherUser)->for($otherDevice)->for($project)->for($task)->completed()->create([
+        'branch_name' => 'keystone/run-other-user',
+    ]);
+
+    Livewire::actingAs($user)
+        ->test('projects.tasks.task-detail-panel', ['project' => $project, 'taskId' => $task->id])
+        ->assertOk()
+        ->assertSee('Agent runs')
+        ->assertSee('No runs yet. Start one with Run with agent.')
+        ->assertDontSee('keystone/run-other-user')
+        ->assertDontSee('View all runs');
+});
+
+it('lists the 3 newest user runs in the panel with pending pill, view all toggle, and hides other users runs without N+1 queries', function () {
+    $user = User::factory()->create();
+    $otherUser = User::factory()->create();
     $project = Project::factory()->for($user, 'owner')->create();
     $task = Task::factory()->for($project)->create(['title' => 'Primary task']);
     $otherTask = Task::factory()->for($project)->create(['title' => 'Other task']);
-    $device = makeReadyDevice($user, $project);
+    $device = makeReadyDevice($user, $project, ['name' => 'MacBook-Pro']);
+    $otherDevice = makeReadyDevice($otherUser, $project, ['name' => 'Other-Box']);
 
-    $olderRun = AgentRun::factory()->for($user)->for($device)->for($project)->for($task)->completed()->create([
+    $oldestRun = AgentRun::factory()->for($user)->for($device)->for($project)->for($task)->create([
+        'status' => AgentRunStatus::Failed,
+        'finished_at' => now()->subDays(2),
         'branch_name' => 'keystone/run-101',
-        'diff_stat' => ['files' => 1, 'insertions' => 5, 'deletions' => 2],
+        'created_at' => now()->subDays(2),
+    ]);
+    $fourthRun = AgentRun::factory()->for($user)->for($device)->for($project)->for($task)->completed()->create([
+        'branch_name' => 'keystone/run-102',
+        'created_at' => now()->subDay(),
+    ]);
+    $thirdRun = AgentRun::factory()->for($user)->for($device)->for($project)->for($task)->completed()->create([
+        'branch_name' => 'keystone/run-103',
+        'created_at' => now()->subHours(3),
+    ]);
+    $secondRun = AgentRun::factory()->for($user)->for($device)->for($project)->for($task)->completed()->create([
+        'branch_name' => 'keystone/run-104',
         'created_at' => now()->subHour(),
     ]);
-
-    $newerRun = AgentRun::factory()->for($user)->for($device)->for($project)->for($task)->running()->create([
-        'branch_name' => 'keystone/run-102',
+    $newestRun = AgentRun::factory()->for($user)->for($device)->for($project)->for($task)->awaitingApproval()->create([
+        'branch_name' => 'keystone/run-105',
         'created_at' => now()->subMinutes(2),
     ]);
 
-    $unrelatedRun = AgentRun::factory()->for($user)->for($device)->for($project)->for($otherTask)->completed()->create([
-        'branch_name' => 'keystone/run-999',
+    AgentRunPermission::factory()->for($newestRun)->create([
+        'status' => AgentPermissionStatus::Pending,
+        'expires_at' => now()->addMinutes(5),
     ]);
 
-    $response = $this->actingAs($user)
-        ->get(route('show.task', [$project, $task]))
+    // Expired permission on secondRun should NOT render Needs approval pill.
+    AgentRunPermission::factory()->for($secondRun)->expired()->create([
+        'status' => AgentPermissionStatus::Pending,
+    ]);
+
+    // Unrelated task run and other user's run on same task must not appear.
+    AgentRun::factory()->for($user)->for($device)->for($project)->for($otherTask)->completed()->create([
+        'branch_name' => 'keystone/run-999',
+    ]);
+    AgentRun::factory()->for($otherUser)->for($otherDevice)->for($project)->for($task)->completed()->create([
+        'branch_name' => 'keystone/run-888',
+    ]);
+
+    $freshProjectForFive = Project::query()->findOrFail($project->id);
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    $panel = Livewire::actingAs($user)
+        ->test('projects.tasks.task-detail-panel', ['project' => $freshProjectForFive, 'taskId' => $task->id])
         ->assertOk()
         ->assertSee('Agent runs')
-        ->assertSee("#{$olderRun->id}")
-        ->assertSee("#{$newerRun->id}")
-        ->assertSee('+5')
-        ->assertSee('-2')
-        ->assertSee(route('show.agent-run', [$project, $task, $newerRun]))
-        ->assertSee(route('show.agent-run', [$project, $task, $olderRun]))
-        ->assertDontSee("#{$unrelatedRun->id}")
-        ->assertDontSee('keystone/run-999');
+        ->assertSee('5')
+        ->assertSee('Awaiting approval')
+        ->assertSee('Needs approval')
+        ->assertSee('Antigravity · MacBook-Pro')
+        ->assertSee('keystone/run-105')
+        ->assertSee('keystone/run-104')
+        ->assertSee('keystone/run-103')
+        ->assertSee(route('show.agent-run', [$project, $task, $newestRun]))
+        ->assertSee(route('show.agent-run', [$project, $task, $secondRun]))
+        ->assertSee(route('show.agent-run', [$project, $task, $thirdRun]))
+        ->assertDontSee('keystone/run-102')
+        ->assertDontSee('keystone/run-101')
+        ->assertDontSee('keystone/run-999')
+        ->assertDontSee('keystone/run-888')
+        ->assertSee('View all runs (5)');
 
-    $html = $response->getContent();
-    expect(strpos($html, "#{$newerRun->id}"))->toBeLessThan(strpos($html, "#{$olderRun->id}"));
+    $queryCountWithFiveRuns = count(DB::getQueryLog());
+    DB::disableQueryLog();
+
+    $singleRunTask = Task::factory()->for($project)->create(['title' => 'Single run task']);
+    AgentRun::factory()->for($user)->for($device)->for($project)->for($singleRunTask)->completed()->create();
+    $freshProjectForOne = Project::query()->findOrFail($project->id);
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    Livewire::actingAs($user)
+        ->test('projects.tasks.task-detail-panel', ['project' => $freshProjectForOne, 'taskId' => $singleRunTask->id])
+        ->assertOk();
+
+    $queryCountWithOneRun = count(DB::getQueryLog());
+    DB::disableQueryLog();
+
+    $html = $panel->html();
+    expect(strpos($html, 'keystone/run-105'))->toBeLessThan(strpos($html, 'keystone/run-104'))
+        ->and(strpos($html, 'keystone/run-104'))->toBeLessThan(strpos($html, 'keystone/run-103'))
+        ->and(substr_count($html, 'Needs approval'))->toBe(1)
+        ->and($queryCountWithFiveRuns)->toBe($queryCountWithOneRun);
+
+    // Expanding in place reveals older runs and hides the View all runs button.
+    $panel->call('expandRuns')
+        ->assertSee('keystone/run-102')
+        ->assertSee('keystone/run-101')
+        ->assertSee(route('show.agent-run', [$project, $task, $fourthRun]))
+        ->assertSee(route('show.agent-run', [$project, $task, $oldestRun]))
+        ->assertDontSee('View all runs');
+});
+
+it('does not show View all runs when there are 3 or fewer runs', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+    $device = makeReadyDevice($user, $project);
+
+    AgentRun::factory()->count(3)->for($user)->for($device)->for($project)->for($task)->completed()->create();
+
+    Livewire::actingAs($user)
+        ->test('projects.tasks.task-detail-panel', ['project' => $project, 'taskId' => $task->id])
+        ->assertOk()
+        ->assertSee('3')
+        ->assertDontSee('View all runs');
+});
+
+it('links back to the task panel deep link from the agent run page breadcrumb', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create(['title' => 'Linked back task']);
+    $device = makeReadyDevice($user, $project);
+    $run = AgentRun::factory()->for($user)->for($device)->for($project)->for($task)->running()->create();
+
+    $expectedBackUrl = route('project.tasks', ['project' => $project, 'task' => $task->id]);
+
+    Livewire::actingAs($user)
+        ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $run])
+        ->assertOk()
+        ->assertSeeHtml('href="'.$expectedBackUrl.'"')
+        ->assertDontSeeHtml('href="'.route('show.task', [$project, $task]).'"');
 });
 
 it('enforces owner authorization (403) and scoped task bindings (404) on the run page', function () {

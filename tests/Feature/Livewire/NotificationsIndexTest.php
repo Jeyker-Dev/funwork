@@ -43,7 +43,7 @@ it('displays digest sections with deep links to tasks and project inbox', functi
         ->assertSee('Daily Digest for 2026-11-17')
         ->assertSee('Ship daily digest')
         ->assertSee('Review inbox idea')
-        ->assertSee(route('show.task', ['project' => $project->id, 'task' => $task->id]))
+        ->assertSee(route('project.tasks', ['project' => $project->id, 'task' => $task->id]))
         ->assertSee(route('project.inbox', ['project' => $project->id]));
 });
 

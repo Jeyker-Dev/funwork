@@ -222,7 +222,7 @@ class extends Component
                 {{ $project->name }}
             </a>
             <span aria-hidden="true">/</span>
-            <a href="{{ route('show.task', [$project, $task]) }}" wire:navigate class="hover:text-ink transition-colors truncate max-w-[16rem]">
+            <a href="{{ route('project.tasks', ['project' => $project, 'task' => $task->id]) }}" wire:navigate class="hover:text-ink transition-colors truncate max-w-[16rem]">
                 {{ $task->title }}
             </a>
             <span aria-hidden="true">/</span>
