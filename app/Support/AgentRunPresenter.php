@@ -55,7 +55,7 @@ class AgentRunPresenter
 
             if ($event->type === 'usage') {
                 $eventUsage = is_array($payload['usage'] ?? null) ? $payload['usage'] : $payload;
-                if ($eventUsage !== []) {
+                if ($eventUsage !== [] && ! is_array($run->usage)) {
                     $usage = $eventUsage;
                 }
 

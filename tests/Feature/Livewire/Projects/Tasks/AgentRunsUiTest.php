@@ -408,3 +408,25 @@ DIFF;
         ->assertSee('Antigravity binary exited unexpectedly.')
         ->assertDontSeeHtml('wire:poll');
 });
+
+it('shows the final run token usage even when later ACP usage events only report context size', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+    $device = makeReadyDevice($user, $project);
+
+    $run = AgentRun::factory()->for($user)->for($device)->for($project)->for($task)->create([
+        'status' => AgentRunStatus::Completed,
+        'usage' => ['inputTokens' => 21773, 'outputTokens' => 1052, 'totalTokens' => 52791],
+    ]);
+
+    AgentRunEvent::factory()->for($run)->create([
+        'sequence' => 1,
+        'type' => 'usage',
+        'payload' => ['size' => 1048576, 'used' => 0],
+    ]);
+
+    Livewire::actingAs($user)
+        ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $run])
+        ->assertSee('52,791');
+});
