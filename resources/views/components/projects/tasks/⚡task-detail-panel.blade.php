@@ -201,6 +201,18 @@ new class extends Component
                         </select>
                     </div>
 
+                    <div class="flex items-center gap-1">
+                    <a
+                        href="{{ route('show.task', ['project' => $project, 'task' => $taskId]) }}"
+                        wire:navigate
+                        aria-label="Open full page"
+                        title="Open full page"
+                        data-test="open-task-page"
+                        class="inline-flex items-center justify-center size-9 max-md:min-h-11 max-md:min-w-11 rounded-lg text-ink-subtle hover:text-ink hover:bg-surface-low transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    >
+                        <flux:icon name="arrows-pointing-out" class="size-4" aria-hidden="true" />
+                    </a>
+
                     <button
                         type="button"
                         wire:click="close"
@@ -209,6 +221,7 @@ new class extends Component
                     >
                         <flux:icon name="x-mark" class="size-4" aria-hidden="true" />
                     </button>
+                    </div>
                 </div>
 
                 {{-- Editable Title --}}

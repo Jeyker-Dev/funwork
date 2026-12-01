@@ -406,3 +406,15 @@ test('detail panel and show page open tasks with null description and save keepi
     expect($task->refresh()->title)->toBe('Show Page Updated Without Description')
         ->and($task->description)->toBe('');
 });
+
+test('the task side panel links to the full task page', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+    $task = Task::factory()->create(['project_id' => $project->id]);
+
+    Livewire::actingAs($user)
+        ->test('projects.tasks.task-detail-panel', ['project' => $project, 'taskId' => $task->id])
+        ->assertOk()
+        ->assertSeeHtml('data-test="open-task-page"')
+        ->assertSeeHtml('href="'.route('show.task', ['project' => $project, 'task' => $task->id]).'"');
+});
