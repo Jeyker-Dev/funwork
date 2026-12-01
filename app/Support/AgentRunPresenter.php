@@ -111,6 +111,12 @@ class AgentRunPresenter
             $timeline[] = $this->permissionRow($remainingPermission);
         }
 
+        foreach ($timeline as $index => $entry) {
+            if ($entry['type'] === 'message') {
+                $timeline[$index]['text'] = $this->stripLocalFileLinks($entry['text']);
+            }
+        }
+
         return [
             'sessionTitle' => $sessionTitle,
             'totalTokens' => $this->totalTokens($usage),
@@ -196,7 +202,7 @@ class AgentRunPresenter
         $rawStatus = is_string($payload['status'] ?? null) && trim($payload['status']) !== ''
             ? strtolower(trim($payload['status']))
             : null;
-        $filePath = $this->extractFilePath($payload);
+        $filePath = $this->relativeToWorktree($this->extractFilePath($payload), $event->agent_run_id);
 
         if (isset($toolIndexes[$lookupKey])) {
             $index = $toolIndexes[$lookupKey];
@@ -250,6 +256,29 @@ class AgentRunPresenter
     /**
      * @param  array<string, mixed>  $payload
      */
+    /**
+     * Strip the companion's local worktree prefix so paths read as repository paths.
+     */
+    private function relativeToWorktree(?string $path, int $runId): ?string
+    {
+        if ($path === null) {
+            return null;
+        }
+
+        $marker = '/run-'.$runId.'/';
+        $position = strrpos($path, $marker);
+
+        return $position === false ? $path : substr($path, $position + strlen($marker));
+    }
+
+    /**
+     * Agent messages link files with local file:// URLs that are useless in the browser; keep the link text only.
+     */
+    private function stripLocalFileLinks(string $text): string
+    {
+        return (string) preg_replace('/\[([^\]]+)\]\(file:\/\/[^)]*\)/', '$1', $text);
+    }
+
     private function extractToolTitle(array $payload): ?string
     {
         foreach (['title', 'name'] as $key) {

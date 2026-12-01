@@ -214,19 +214,11 @@ new class extends Component
                         <flux:label>{{ __('Computer') }}</flux:label>
                         <flux:select variant="listbox" wire:model.live="deviceId" placeholder="{{ __('Choose a computer...') }}">
                             @foreach ($this->readyDevices as $device)
-                                @php
-                                    $antigravityVersion = $device->detectedAgentVersion(\App\Enums\CompanionAgentCli::Antigravity);
-                                @endphp
                                 <flux:select.option :value="$device->id" wire:key="ready-device-{{ $device->id }}">
-                                    <div class="flex items-center justify-between gap-2 w-full min-w-0">
-                                        <span class="inline-flex items-center gap-2 min-w-0">
-                                            <span class="size-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true"></span>
-                                            <span class="font-medium text-ink truncate">{{ $device->name }}</span>
-                                        </span>
-                                        <span class="text-xs text-ink-muted shrink-0">
-                                            {{ $antigravityVersion !== '' ? __('Antigravity :version', ['version' => $antigravityVersion]) : __('Antigravity') }}
-                                        </span>
-                                    </div>
+                                    <span class="flex items-center gap-2 min-w-0">
+                                        <span class="size-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true"></span>
+                                        <span class="font-medium text-ink truncate">{{ $device->name }}</span>
+                                    </span>
                                 </flux:select.option>
                             @endforeach
                         </flux:select>

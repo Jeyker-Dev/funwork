@@ -430,3 +430,37 @@ it('shows the final run token usage even when later ACP usage events only report
         ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $run])
         ->assertSee('52,791');
 });
+
+it('shows worktree file paths relative to the run and strips local file links from agent messages', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+    $device = makeReadyDevice($user, $project);
+
+    $run = AgentRun::factory()->for($user)->for($device)->for($project)->for($task)->running()->create();
+    $worktreeFile = "/home/someone/.local/share/keystone-companion/worktrees/run-{$run->id}/app/Notes.php";
+
+    AgentRunEvent::factory()->for($run)->create([
+        'sequence' => 1,
+        'type' => 'tool_call',
+        'payload' => [
+            'toolCallId' => 'call_1',
+            'kind' => 'edit',
+            'status' => 'completed',
+            'title' => 'File Notes.php',
+            'locations' => [['path' => $worktreeFile]],
+        ],
+    ]);
+    AgentRunEvent::factory()->for($run)->create([
+        'sequence' => 2,
+        'type' => 'message',
+        'payload' => ['text' => "Created [Notes.php](file://{$worktreeFile}) with the class."],
+    ]);
+
+    Livewire::actingAs($user)
+        ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $run])
+        ->assertSee('app/Notes.php')
+        ->assertSee('Created Notes.php with the class.')
+        ->assertDontSee('/home/someone/')
+        ->assertDontSee('file://');
+});
