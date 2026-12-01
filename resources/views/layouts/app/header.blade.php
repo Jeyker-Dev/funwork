@@ -41,9 +41,9 @@
             :href="route('project.settings', ['project' => $project]).'#areas'"
             wire:navigate
             aria-label="Areas"
-            class="max-md:min-h-11 max-md:min-w-11 max-md:gap-0 max-md:px-2.5"
+            class="max-xl:min-h-11 max-xl:min-w-11 max-xl:gap-0 max-xl:px-2.5"
         >
-            <span class="hidden md:inline">Areas</span>
+            <span class="hidden xl:inline">Areas</span>
         </flux:button>
 
         <livewire:layout.notification-bell />

@@ -8,9 +8,9 @@
         type="button"
         data-test="sidebar-menu-button"
         aria-label="{{ $user->display_name }}"
-        class="group flex items-center gap-2.5 rounded-full py-1 pl-2.5 pr-1 max-md:min-h-11 max-md:min-w-11 max-md:justify-center max-md:px-1 hover:bg-surface-high/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand shrink-0 cursor-pointer"
+        class="group flex items-center gap-2.5 rounded-full py-1 pl-2.5 pr-1 max-xl:min-h-11 max-xl:min-w-11 max-xl:justify-center max-xl:px-1 hover:bg-surface-high/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand shrink-0 cursor-pointer"
     >
-        <span class="hidden md:inline text-sm font-medium text-ink truncate max-w-32">
+        <span class="hidden xl:inline text-sm font-medium text-ink truncate max-w-32">
             {{ $user->display_name }}
         </span>
 

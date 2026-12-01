@@ -81,8 +81,8 @@ new class extends Component
         x-bind:disabled="copying"
         aria-label="{{ __('Copy context for AI') }}"
         data-test="copy-context-button"
-        class="max-md:min-h-11 max-md:min-w-11 max-md:gap-0 max-md:px-2.5"
+        class="max-xl:min-h-11 max-xl:min-w-11 max-xl:gap-0 max-xl:px-2.5"
     >
-        <span class="hidden md:inline">{{ __('Copy context for AI') }}</span>
+        <span class="hidden xl:inline">{{ __('Copy context for AI') }}</span>
     </flux:button>
 </div>
