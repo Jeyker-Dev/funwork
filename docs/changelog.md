@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-30
+
+- Eliminado el alias temporal `POST /mcp/funwork` (`mcp.funwork`); el servidor MCP solo responde en `POST /mcp/keystone` y la ruta antigua devuelve 404.
+
 ## 2026-11-28
 
 - **Ask the Brain** (`AiConnection`, `AiProvider`, `AiConversation`, `AiMessage`, `GenerateAiReplyJob`, `settings.ai-connections`, `pages::projects.ask`, commits `a54802d`, `bc2645b`, `3ddaa11`, `8563e24`, `39ad9e8`):

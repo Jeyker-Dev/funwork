@@ -5,6 +5,7 @@ use App\Models\ApiToken;
 use App\Models\User;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Route;
 use Livewire\Livewire;
 
 test('an authenticated user can create an API token and sees the plaintext token once', function () {
@@ -279,46 +280,13 @@ test('the MCP HTTP endpoint updates token last_used_at after a minute has passed
     expect($secondUsedAt->greaterThan($firstUsedAt))->toBeTrue();
 });
 
-test('both /mcp/keystone and the legacy /mcp/funwork alias respond with the same server', function () {
+test('the legacy /mcp/funwork endpoint no longer exists', function () {
     $user = User::factory()->create();
-    $created = app(CreateApiTokenAction::class)($user, 'Alias Parity Client');
+    $created = app(CreateApiTokenAction::class)($user, 'Legacy Client');
 
-    $initPayload = [
-        'jsonrpc' => '2.0',
-        'id' => 1,
-        'method' => 'initialize',
-        'params' => [
-            'protocolVersion' => '2025-03-26',
-            'capabilities' => [],
-            'clientInfo' => ['name' => 'test-client', 'version' => '1.0.0'],
-        ],
-    ];
+    $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
+        ->postJson('/mcp/funwork', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])
+        ->assertNotFound();
 
-    $keystoneInit = $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.keystone'), $initPayload)
-        ->assertSuccessful();
-
-    $aliasInit = $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson(route('mcp.funwork'), $initPayload)
-        ->assertSuccessful();
-
-    expect($keystoneInit->json('result.serverInfo.name'))->toBe('Keystone MCP Server')
-        ->and($aliasInit->json('result.serverInfo.name'))->toBe('Keystone MCP Server')
-        ->and($aliasInit->json('result.serverInfo'))->toBe($keystoneInit->json('result.serverInfo'));
-
-    $toolsPayload = [
-        'jsonrpc' => '2.0',
-        'id' => 2,
-        'method' => 'tools/list',
-    ];
-
-    $keystoneTools = $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson('/mcp/keystone', $toolsPayload)
-        ->assertSuccessful();
-
-    $aliasTools = $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
-        ->postJson('/mcp/funwork', $toolsPayload)
-        ->assertSuccessful();
-
-    expect($aliasTools->json('result.tools'))->toBe($keystoneTools->json('result.tools'));
+    expect(Route::has('mcp.funwork'))->toBeFalse();
 });

@@ -45,7 +45,7 @@ Avance en curso: Áreas por proyecto implementadas (gestión CRUD con modal Flux
 
 ## Fase 3 — Keystone como servidor MCP para Antigravity
 
-Avance: **completada** — API tokens personales (SHA-256) en Settings → Integrations y servidor MCP (`KeystoneServer` con `laravel/mcp` en `POST /mcp/keystone`, con alias `/mcp/funwork`) implementados con las 11 herramientas (`list_projects`, `list_tasks`, `get_task`, `update_task_status`, `update_task_description`, `add_task`, `add_inbox_item`, `list_inbox_items`, `read_notebook`, `list_decisions`, `log_decision`).
+Avance: **completada** — API tokens personales (SHA-256) en Settings → Integrations y servidor MCP (`KeystoneServer` con `laravel/mcp` en `POST /mcp/keystone`) implementados con las 11 herramientas (`list_projects`, `list_tasks`, `get_task`, `update_task_status`, `update_task_description`, `add_task`, `add_inbox_item`, `list_inbox_items`, `read_notebook`, `list_decisions`, `log_decision`).
 
 - API tokens + servidor MCP (`laravel/mcp`): completado.
 - Herramientas MCP: `list_projects`, `list_tasks`, `get_task`, `update_task_status`, `update_task_description`, `add_task`, `add_inbox_item`, `list_inbox_items`, `read_notebook`, `list_decisions` y `log_decision`: completado.
