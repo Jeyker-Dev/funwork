@@ -5,6 +5,7 @@ namespace App\Actions\AiConversations;
 use App\Actions\Companion\EnsureDeviceReadyForProjectAction;
 use App\Enums\CompanionAgentCli;
 use App\Exceptions\AiConversations\MissingAiConnectionException;
+use App\Exceptions\Companion\InvalidAgentModelException;
 use App\Models\AiConnection;
 use App\Models\AiConversation;
 use App\Models\CompanionDevice;
@@ -22,17 +23,23 @@ class StartAiConversationAction
         User $user,
         Project $project,
         AiConnection|CompanionDevice|null $source = null,
+        ?string $agentModelId = null,
     ): AiConversation {
         Gate::forUser($user)->authorize('create', [AiConversation::class, $project]);
 
         if ($source instanceof CompanionDevice) {
             ($this->ensureDeviceReady)($user, $source, $project);
 
+            if ($agentModelId !== null && ! $source->hasAgentModel(CompanionAgentCli::Antigravity, $agentModelId)) {
+                throw InvalidAgentModelException::notAvailableOnDevice();
+            }
+
             return AiConversation::create([
                 'user_id' => $user->id,
                 'project_id' => $project->id,
                 'ai_connection_id' => null,
                 'companion_device_id' => $source->id,
+                'agent_model_id' => $agentModelId,
             ]);
         }
 

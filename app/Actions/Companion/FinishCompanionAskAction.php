@@ -39,9 +39,12 @@ class FinishCompanionAskAction
             if ($input->status === AiMessageStatus::Completed) {
                 $message->update([
                     'content' => $sanitizedContent,
-                    'model' => AiMessage::ANTIGRAVITY_MODEL_LABEL,
+                    'model' => $input->modelUsed ?? AiMessage::ANTIGRAVITY_MODEL_LABEL,
                     'files_read' => $storedFiles,
                     'usage' => $input->usage,
+                    'pickup_ms' => $input->pickupMs,
+                    'setup_ms' => $input->setupMs,
+                    'answer_ms' => $input->answerMs,
                     'status' => AiMessageStatus::Completed,
                     'error' => null,
                 ]);
@@ -50,8 +53,12 @@ class FinishCompanionAskAction
 
                 $message->update([
                     'content' => $sanitizedContent,
+                    'model' => $input->modelUsed ?? $message->model,
                     'files_read' => $storedFiles,
                     'usage' => $input->usage,
+                    'pickup_ms' => $input->pickupMs,
+                    'setup_ms' => $input->setupMs,
+                    'answer_ms' => $input->answerMs,
                     'status' => AiMessageStatus::Failed,
                     'error' => $reason,
                 ]);

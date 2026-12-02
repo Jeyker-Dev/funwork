@@ -11,6 +11,7 @@ use App\Contracts\RepositoryDocsSource;
 use App\Http\Middleware\AuthenticateCompanionDevice;
 use App\Models\AgentRun;
 use App\Models\CompanionDevice;
+use App\Models\CompanionJob;
 use App\Models\CompanionPairing;
 use App\Models\RepositoryConnection;
 use App\Models\User;
@@ -83,25 +84,36 @@ class AppServiceProvider extends ServiceProvider
                 ->by('companion-pairing-poll:'.$key);
         });
 
+        /*
+         * Per-device companion rate limit budget (requests / minute / device):
+         * - Heartbeat (`companion-heartbeat`): 15s interval = 4/min; limit = 12/min (3x margin).
+         * - Jobs poll & lifecycle (`companion-jobs`): 3s idle poll = 20/min + ~6 claim/complete/fail = 26/min peak; limit = 60/min (>2x margin).
+         * - Active run/ask streaming & permission polling (`companion-agent-run`): ~30/min permission polls + ~30/min event/chunk bursts; limit = 120/min (2x margin).
+         */
         RateLimiter::for(RecordCompanionHeartbeatAction::RATE_LIMITER_NAME, function (Request $request): Limit {
-            $device = $request->attributes->get(AuthenticateCompanionDevice::DEVICE_ATTRIBUTE);
-            $key = $device instanceof CompanionDevice
-                ? 'device:'.$device->getKey()
-                : 'ip:'.(string) $request->ip();
-
             return Limit::perMinute(RecordCompanionHeartbeatAction::MAX_ATTEMPTS_PER_MINUTE)
-                ->by('companion-heartbeat:'.$key);
+                ->by($this->companionDeviceRateLimitKey($request, 'companion-heartbeat'));
+        });
+
+        RateLimiter::for(CompanionJob::RATE_LIMITER_NAME, function (Request $request): Limit {
+            return Limit::perMinute(CompanionJob::MAX_POLL_ATTEMPTS_PER_MINUTE)
+                ->by($this->companionDeviceRateLimitKey($request, 'companion-jobs'));
         });
 
         RateLimiter::for(AppendAgentRunEventsAction::RATE_LIMITER_NAME, function (Request $request): Limit {
-            $device = $request->attributes->get(AuthenticateCompanionDevice::DEVICE_ATTRIBUTE);
-            $key = $device instanceof CompanionDevice
-                ? 'device:'.$device->getKey()
-                : 'ip:'.(string) $request->ip();
-
             return Limit::perMinute(AppendAgentRunEventsAction::MAX_ATTEMPTS_PER_MINUTE)
-                ->by('companion-agent-run:'.$key);
+                ->by($this->companionDeviceRateLimitKey($request, 'companion-agent-run'));
         });
+    }
+
+    private function companionDeviceRateLimitKey(Request $request, string $prefix): string
+    {
+        $device = $request->attributes->get(AuthenticateCompanionDevice::DEVICE_ATTRIBUTE);
+        $suffix = $device instanceof CompanionDevice
+            ? 'device:'.$device->getKey()
+            : 'ip:'.(string) $request->ip();
+
+        return $prefix.':'.$suffix;
     }
 
     /**

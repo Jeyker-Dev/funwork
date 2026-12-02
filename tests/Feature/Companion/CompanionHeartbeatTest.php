@@ -3,6 +3,7 @@
 use App\Actions\Companion\CreateCompanionPingJobAction;
 use App\Actions\Companion\RecordCompanionHeartbeatAction;
 use App\Actions\Companion\RevokeCompanionDeviceAction;
+use App\Data\Companion\CompanionHeartbeatData;
 use App\Enums\CompanionAgentCli;
 use App\Enums\CompanionJobStatus;
 use App\Models\CompanionDevice;
@@ -219,4 +220,119 @@ it('rate limits heartbeat requests per device without throttling another device 
             'agents' => [],
         ])
         ->assertSuccessful();
+});
+
+it('stores reported per-agent models and current_model_id and preserves them when omitted for backwards compatibility', function () {
+    $user = User::factory()->create();
+    $plainToken = CompanionDevice::generatePlainTextToken();
+    $device = CompanionDevice::factory()
+        ->for($user)
+        ->withPlainTextToken($plainToken)
+        ->create();
+
+    $initialModels = [
+        ['id' => 'gemini-4-neon-low', 'name' => 'Gemini 4 Neon (Low)'],
+        ['id' => 'gemini-4-neon-high', 'name' => 'Gemini 4 Neon (High)'],
+    ];
+
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson(route('companion.heartbeat'), [
+            'companion_version' => '0.5.0',
+            'agents' => [
+                [
+                    'name' => CompanionAgentCli::Antigravity->value,
+                    'version' => '1.5.20',
+                    'current_model_id' => 'gemini-4-neon-high',
+                    'models' => $initialModels,
+                ],
+            ],
+        ])
+        ->assertSuccessful();
+
+    $fresh = $device->fresh();
+
+    expect($fresh->agents)->toBe([
+        ['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20'],
+    ])
+        ->and($fresh->agentModels(CompanionAgentCli::Antigravity))->toBe($initialModels)
+        ->and($fresh->defaultAgentModelId(CompanionAgentCli::Antigravity))->toBe('gemini-4-neon-high');
+
+    // Back-compat: companion 0.4.0 omits models and current_model_id on regular heartbeats.
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson(route('companion.heartbeat'), [
+            'companion_version' => '0.4.0',
+            'agents' => [
+                ['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20'],
+            ],
+        ])
+        ->assertSuccessful();
+
+    $afterLegacy = $device->fresh();
+
+    expect($afterLegacy->agentModels(CompanionAgentCli::Antigravity))->toBe($initialModels)
+        ->and($afterLegacy->defaultAgentModelId(CompanionAgentCli::Antigravity))->toBe('gemini-4-neon-high');
+
+    // Explicit empty models replaces stored list and clears stale current_model_id.
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson(route('companion.heartbeat'), [
+            'companion_version' => '0.5.0',
+            'agents' => [
+                [
+                    'name' => CompanionAgentCli::Antigravity->value,
+                    'version' => '1.5.20',
+                    'current_model_id' => null,
+                    'models' => [],
+                ],
+            ],
+        ])
+        ->assertSuccessful();
+
+    $afterClear = $device->fresh();
+
+    expect($afterClear->agentModels(CompanionAgentCli::Antigravity))->toBe([])
+        ->and($afterClear->defaultAgentModelId(CompanionAgentCli::Antigravity))->toBeNull();
+});
+
+it('caps reported models per agent and drops malformed or unknown model entries without failing heartbeat', function () {
+    $user = User::factory()->create();
+    $plainToken = CompanionDevice::generatePlainTextToken();
+    $device = CompanionDevice::factory()
+        ->for($user)
+        ->withPlainTextToken($plainToken)
+        ->create();
+
+    $models = [
+        'not-an-array',
+        ['id' => '', 'name' => 'Empty Id'],
+        ['id' => 'missing-name'],
+        ['id' => str_repeat('x', CompanionHeartbeatData::MAX_MODEL_ID_LENGTH + 1), 'name' => 'Too Long Id'],
+        ['id' => 'too-long-name', 'name' => str_repeat('n', CompanionHeartbeatData::MAX_MODEL_NAME_LENGTH + 1)],
+        ['id' => 'gemini-4-neon-low', 'name' => 'Gemini 4 Neon (Low)'],
+        ['id' => 'gemini-4-neon-low', 'name' => 'Duplicate Id Dropped'],
+    ];
+
+    for ($i = 1; $i <= CompanionHeartbeatData::MAX_MODELS_PER_AGENT + 10; $i++) {
+        $models[] = ['id' => "model-{$i}", 'name' => "Model {$i}"];
+    }
+
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson(route('companion.heartbeat'), [
+            'companion_version' => '0.5.0',
+            'agents' => [
+                [
+                    'name' => CompanionAgentCli::Antigravity->value,
+                    'version' => '1.5.20',
+                    'current_model_id' => 'unknown-model-id',
+                    'models' => $models,
+                ],
+            ],
+        ])
+        ->assertSuccessful();
+
+    $stored = $device->fresh()->agentModels(CompanionAgentCli::Antigravity);
+
+    expect($stored)->toHaveCount(CompanionHeartbeatData::MAX_MODELS_PER_AGENT)
+        ->and($stored[0])->toBe(['id' => 'gemini-4-neon-low', 'name' => 'Gemini 4 Neon (Low)'])
+        ->and($stored[1])->toBe(['id' => 'model-1', 'name' => 'Model 1'])
+        ->and($device->fresh()->defaultAgentModelId(CompanionAgentCli::Antigravity))->toBeNull();
 });

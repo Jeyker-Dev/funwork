@@ -23,6 +23,7 @@ class CreateAskAgentJobAction
         Project $project,
         CompanionDevice $device,
         AiMessage $assistantMessage,
+        ?string $modelId = null,
     ): CompanionJob {
         ($this->ensureDeviceReady)($user, $device, $project);
 
@@ -43,13 +44,19 @@ class CreateAskAgentJobAction
             throw DeviceAlreadyHasActiveAskException::make();
         }
 
+        $payload = [
+            'ai_message_id' => $assistantMessage->id,
+        ];
+
+        if ($modelId !== null) {
+            $payload['model_id'] = $modelId;
+        }
+
         return CompanionJob::query()->create([
             'companion_device_id' => $lockedDevice->id,
             'user_id' => $user->id,
             'type' => CompanionJobType::AskAgent,
-            'payload' => [
-                'ai_message_id' => $assistantMessage->id,
-            ],
+            'payload' => $payload,
             'status' => CompanionJobStatus::Pending,
             'expires_at' => now()->addSeconds(CompanionJob::PENDING_TTL_SECONDS),
         ]);

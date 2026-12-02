@@ -3,6 +3,7 @@
 use App\Actions\AiConversations\DeleteAiConversationAction;
 use App\Actions\AiConversations\RenameAiConversationAction;
 use App\Actions\AiConversations\RetryAiReplyAction;
+use App\Actions\AiConversations\SelectAiConversationModelAction;
 use App\Actions\AiConversations\SendAiMessageAction;
 use App\Actions\AiConversations\StartAiConversationAction;
 use App\Actions\AiConversations\SwitchAiConversationSourceAction;
@@ -10,11 +11,13 @@ use App\Actions\Companion\EnsureDeviceReadyForProjectAction;
 use App\Enums\AiMessageRole;
 use App\Enums\CompanionAgentCli;
 use App\Exceptions\BusinessRuleException;
+use App\Exceptions\Companion\InvalidAgentModelException;
 use App\Models\AiConnection;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
 use App\Models\CompanionDevice;
 use App\Models\Project;
+use App\Support\AgentModelCatalog;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -52,6 +55,10 @@ class extends Component
     public string $renameTitle = '';
 
     public string $selectedSource = '';
+
+    public ?string $selectedModelId = null;
+
+    public ?string $staleModelNotice = null;
 
     public function mount(Project $project, ?AiConversation $conversation = null): void
     {
@@ -100,7 +107,7 @@ class extends Component
             ->whereNull('revoked_at')
             ->latest('last_seen_at')
             ->latest('id')
-            ->get(['id', 'user_id', 'name', 'platform', 'agents', 'linked_project_ids', 'last_seen_at', 'revoked_at']);
+            ->get(['id', 'user_id', 'name', 'platform', 'agents', 'agent_models', 'linked_project_ids', 'last_seen_at', 'revoked_at']);
     }
 
     /**
@@ -135,6 +142,111 @@ class extends Component
     public function hasAvailableSource(): bool
     {
         return $this->availableConnections->isNotEmpty() || $this->readyDevices->isNotEmpty();
+    }
+
+    #[Computed]
+    public function activeDevice(): ?CompanionDevice
+    {
+        if (! str_starts_with($this->selectedSource, 'device:')) {
+            return null;
+        }
+
+        $deviceId = (int) substr($this->selectedSource, strlen('device:'));
+
+        return $this->allOwnDevices->firstWhere('id', $deviceId);
+    }
+
+    /**
+     * @return array{
+     *     available: bool,
+     *     families: list<array<string, mixed>>,
+     *     defaultModelId: ?string,
+     *     effectiveModelId: ?string,
+     *     activeFamily: ?array<string, mixed>,
+     *     activeOption: ?array<string, mixed>,
+     *     label: string,
+     *     isStale: bool,
+     * }
+     */
+    #[Computed]
+    public function activeModelState(): array
+    {
+        $device = $this->activeDevice;
+
+        if (! $device instanceof CompanionDevice) {
+            return [
+                'available' => false,
+                'families' => [],
+                'defaultModelId' => null,
+                'effectiveModelId' => null,
+                'activeFamily' => null,
+                'activeOption' => null,
+                'label' => __('Default'),
+                'isStale' => false,
+            ];
+        }
+
+        $models = $device->agentModels(CompanionAgentCli::Antigravity);
+
+        if ($models === []) {
+            return [
+                'available' => false,
+                'families' => [],
+                'defaultModelId' => null,
+                'effectiveModelId' => null,
+                'activeFamily' => null,
+                'activeOption' => null,
+                'label' => __('Default'),
+                'isStale' => $this->selectedModelId !== null,
+            ];
+        }
+
+        $defaultModelId = $device->defaultAgentModelId(CompanionAgentCli::Antigravity);
+        $families = AgentModelCatalog::groupByFamily($models, $defaultModelId);
+
+        $isStale = $this->selectedModelId !== null
+            && ! $device->hasAgentModel(CompanionAgentCli::Antigravity, $this->selectedModelId);
+
+        $effectiveModelId = ! $isStale && $this->selectedModelId !== null
+            ? $this->selectedModelId
+            : ($defaultModelId ?? ($models[0]['id'] ?? null));
+
+        $activeFamily = $families[0] ?? null;
+        $activeOption = $activeFamily['options'][0] ?? null;
+
+        foreach ($families as $family) {
+            foreach ($family['options'] as $option) {
+                if ($option['id'] === $effectiveModelId) {
+                    $activeFamily = $family;
+                    $activeOption = $option;
+
+                    break 2;
+                }
+            }
+        }
+
+        return [
+            'available' => true,
+            'families' => $families,
+            'defaultModelId' => $defaultModelId,
+            'effectiveModelId' => $effectiveModelId,
+            'activeFamily' => $activeFamily,
+            'activeOption' => $activeOption,
+            'label' => (string) ($activeFamily['family'] ?? __('Default')),
+            'isStale' => $isStale,
+        ];
+    }
+
+    #[Computed]
+    public function isProjectOwner(): bool
+    {
+        $userId = Auth::id();
+
+        if ($userId === null || $this->project->owner_id !== $userId) {
+            return false;
+        }
+
+        return $this->activeConversation === null || $this->activeConversation->user_id === $userId;
     }
 
     /**
@@ -206,7 +318,7 @@ class extends Component
         $conversation = AiConversation::query()
             ->where('user_id', Auth::id())
             ->where('project_id', $this->projectId)
-            ->find($this->conversationId, ['id', 'user_id', 'project_id', 'ai_connection_id', 'companion_device_id', 'title', 'updated_at']);
+            ->find($this->conversationId, ['id', 'user_id', 'project_id', 'ai_connection_id', 'companion_device_id', 'agent_model_id', 'title', 'updated_at']);
 
         return $conversation;
     }
@@ -223,19 +335,24 @@ class extends Component
             return new Collection;
         }
 
-        return $conversation->messages()->get([
-            'id',
-            'ai_conversation_id',
-            'companion_device_id',
-            'role',
-            'content',
-            'model',
-            'device_label',
-            'files_read',
-            'status',
-            'error',
-            'created_at',
-        ]);
+        return $conversation->messages()
+            ->with('companionDevice:id,name,agent_models')
+            ->get([
+                'id',
+                'ai_conversation_id',
+                'companion_device_id',
+                'role',
+                'content',
+                'model',
+                'device_label',
+                'files_read',
+                'pickup_ms',
+                'setup_ms',
+                'answer_ms',
+                'status',
+                'error',
+                'created_at',
+            ]);
     }
 
     #[Computed]
@@ -307,6 +424,7 @@ class extends Component
         EnsureDeviceReadyForProjectAction $ensureDeviceReady,
     ): void {
         $this->resetErrorBag('draft');
+        $this->staleModelNotice = null;
         $project = $this->project;
         $this->authorize('view', $project);
 
@@ -321,15 +439,92 @@ class extends Component
                     $ensureDeviceReady(Auth::user(), $source, $project);
                 }
 
+                if ($this->selectedSource !== $sourceKey) {
+                    $this->selectedModelId = null;
+                }
+
                 $this->selectedSource = $sourceKey;
-                unset($this->activeSourceSummary);
+                unset($this->activeSourceSummary, $this->activeDevice, $this->activeModelState);
 
                 return;
             }
 
             $conversation = $this->findConversationForProjectOrFail($this->conversationId);
             $switchSource($conversation, Auth::user(), $source);
-            $this->selectedSource = $sourceKey;
+            $this->clearComputedCaches();
+            $this->syncSelectedSource();
+        } catch (BusinessRuleException $exception) {
+            $this->addError('draft', $exception->getMessage());
+        }
+    }
+
+    public function selectAgentModelFamily(
+        string $familyName,
+        SelectAiConversationModelAction $selectModel,
+    ): void {
+        $families = $this->activeModelState['families'];
+        $currentEffort = $this->activeModelState['activeOption']['effort'] ?? null;
+        $defaultModelId = $this->activeModelState['defaultModelId'];
+
+        foreach ($families as $family) {
+            if ($family['family'] !== $familyName) {
+                continue;
+            }
+
+            $targetModelId = $family['options'][0]['id'] ?? null;
+
+            if ($family['isDefault'] && $defaultModelId !== null) {
+                $targetModelId = $defaultModelId;
+            } elseif ($currentEffort !== null) {
+                foreach ($family['options'] as $option) {
+                    if ($option['effort'] === $currentEffort) {
+                        $targetModelId = $option['id'];
+
+                        break;
+                    }
+                }
+            }
+
+            $this->selectAgentModel($targetModelId, $selectModel);
+
+            return;
+        }
+    }
+
+    public function selectAgentModel(
+        ?string $modelId,
+        SelectAiConversationModelAction $selectModel,
+    ): void {
+        $this->resetErrorBag('draft');
+        $this->staleModelNotice = null;
+
+        if ($this->hasPendingReply) {
+            return;
+        }
+
+        $project = $this->project;
+        $this->authorize('view', $project);
+
+        try {
+            if ($this->conversationId === null) {
+                $source = $this->parseSourceKey($this->selectedSource);
+
+                if (
+                    $modelId !== null
+                    && (! $source instanceof CompanionDevice || ! $source->hasAgentModel(CompanionAgentCli::Antigravity, $modelId))
+                ) {
+                    throw InvalidAgentModelException::notAvailableOnDevice();
+                }
+
+                $this->selectedModelId = $modelId;
+                unset($this->activeModelState);
+
+                return;
+            }
+
+            $conversation = $this->findConversationForProjectOrFail($this->conversationId);
+            $updated = $selectModel($conversation, Auth::user(), $modelId);
+            $this->selectedModelId = $updated->agent_model_id;
             $this->clearComputedCaches();
         } catch (BusinessRuleException $exception) {
             $this->addError('draft', $exception->getMessage());
@@ -350,6 +545,7 @@ class extends Component
         SendAiMessageAction $sendMessage,
     ): void {
         $this->resetErrorBag('draft');
+        $this->staleModelNotice = null;
         $project = $this->project;
         $this->authorize('view', $project);
 
@@ -358,8 +554,20 @@ class extends Component
 
         try {
             if ($this->conversationId === null) {
-                $conversation = DB::transaction(function () use ($startConversation, $sendMessage, $project, $content, $selectedSource): AiConversation {
-                    $started = $startConversation(Auth::user(), $project, $selectedSource);
+                $requestedModelId = $selectedSource instanceof CompanionDevice ? $this->selectedModelId : null;
+                $fellBackFromStale = false;
+
+                if (
+                    $selectedSource instanceof CompanionDevice
+                    && $requestedModelId !== null
+                    && ! $selectedSource->hasAgentModel(CompanionAgentCli::Antigravity, $requestedModelId)
+                ) {
+                    $requestedModelId = null;
+                    $fellBackFromStale = true;
+                }
+
+                $conversation = DB::transaction(function () use ($startConversation, $sendMessage, $project, $content, $selectedSource, $requestedModelId): AiConversation {
+                    $started = $startConversation(Auth::user(), $project, $selectedSource, $requestedModelId);
                     $sendMessage($started, Auth::user(), $content);
 
                     return $started;
@@ -369,15 +577,26 @@ class extends Component
                 $this->draft = '';
                 $this->clearComputedCaches();
                 $this->syncSelectedSource();
+                if ($fellBackFromStale && $selectedSource instanceof CompanionDevice) {
+                    $this->staleModelNotice = $this->staleModelFallbackMessage($selectedSource->name);
+                }
                 $this->syncBrowserUrl($conversation);
 
                 return;
             }
 
             $conversation = $this->findConversationForProjectOrFail($this->conversationId);
+            $previousModelId = $conversation->agent_model_id;
+            $deviceName = $conversation->companionDevice?->name;
+
             $sendMessage($conversation, Auth::user(), $content);
             $this->draft = '';
             $this->clearComputedCaches();
+            $this->syncSelectedSource();
+
+            if ($previousModelId !== null && $this->selectedModelId === null) {
+                $this->staleModelNotice = $this->staleModelFallbackMessage($deviceName);
+            }
         } catch (BusinessRuleException $exception) {
             $this->addError('draft', $exception->getMessage());
         }
@@ -386,16 +605,25 @@ class extends Component
     public function retryReply(int $messageId, RetryAiReplyAction $retryReply): void
     {
         $this->resetErrorBag('draft');
+        $this->staleModelNotice = null;
 
-        $message = AiMessage::query()->with('conversation')->findOrFail($messageId);
+        $message = AiMessage::query()->with('conversation.companionDevice')->findOrFail($messageId);
 
         if ($message->conversation->project_id !== $this->projectId) {
             abort(404);
         }
 
+        $previousModelId = $message->conversation->agent_model_id;
+        $deviceName = $message->conversation->companionDevice?->name;
+
         try {
             $retryReply($message, Auth::user());
             $this->clearComputedCaches();
+            $this->syncSelectedSource();
+
+            if ($previousModelId !== null && $this->selectedModelId === null) {
+                $this->staleModelNotice = $this->staleModelFallbackMessage($deviceName);
+            }
         } catch (BusinessRuleException $exception) {
             $this->addError('draft', $exception->getMessage());
         }
@@ -495,7 +723,10 @@ class extends Component
             $this->readyDevices,
             $this->unavailableDevices,
             $this->hasAvailableSource,
+            $this->activeDevice,
+            $this->activeModelState,
             $this->activeSourceSummary,
+            $this->isProjectOwner,
         );
     }
 
@@ -506,16 +737,20 @@ class extends Component
         if ($conversation instanceof AiConversation) {
             if ($conversation->companion_device_id !== null) {
                 $this->selectedSource = 'device:'.$conversation->companion_device_id;
+                $this->selectedModelId = $conversation->agent_model_id;
 
                 return;
             }
 
             if ($conversation->ai_connection_id !== null) {
                 $this->selectedSource = 'connection:'.$conversation->ai_connection_id;
+                $this->selectedModelId = null;
 
                 return;
             }
         }
+
+        $this->selectedModelId = null;
 
         $firstConnection = $this->availableConnections->first();
         if ($firstConnection instanceof AiConnection) {
@@ -532,6 +767,13 @@ class extends Component
         }
 
         $this->selectedSource = '';
+    }
+
+    private function staleModelFallbackMessage(?string $deviceName): string
+    {
+        return __('Selected model is no longer reported by :device — using its default.', [
+            'device' => filled($deviceName) ? $deviceName : __('this computer'),
+        ]);
     }
 
     private function parseSourceKey(string $sourceKey): AiConnection|CompanionDevice|null
@@ -674,7 +916,7 @@ class extends Component
                                             <div class="flex items-center gap-2 text-xs text-ink-muted">
                                                 <flux:icon.computer-desktop variant="micro" class="size-3.5 text-accent-content shrink-0" aria-hidden="true" />
                                                 <span class="font-medium text-ink truncate">
-                                                    {{ __('Antigravity on :device', ['device' => $message->device_label]) }}
+                                                    {{ \App\Support\AgentModelCatalog::formatHeaderLabel($message->model, (string) $message->device_label, $message->companionDevice) }}
                                                 </span>
                                                 @if ($message->status->isPending())
                                                     <span class="size-1.5 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none shrink-0" aria-hidden="true"></span>
@@ -750,6 +992,41 @@ class extends Component
                                                             </li>
                                                         @endforeach
                                                     </ul>
+                                                </details>
+                                            @endif
+
+                                            @if ($this->isProjectOwner && $message->hasTimings())
+                                                <details
+                                                    data-test="ask-message-timings"
+                                                    class="group rounded-xl border border-ghost bg-surface-low/60 dark:bg-surface-low px-3.5 py-2 text-xs text-ink-muted"
+                                                >
+                                                    <summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded">
+                                                        <span class="flex items-center gap-2 min-w-0">
+                                                            <flux:icon.clock variant="micro" class="size-4 text-ink-muted shrink-0" aria-hidden="true" />
+                                                            <span class="font-medium text-ink">{{ __('Details') }}</span>
+                                                        </span>
+                                                        <flux:icon.chevron-down variant="micro" class="size-4 text-ink-subtle shrink-0 transition-transform duration-150 group-open:rotate-180" aria-hidden="true" />
+                                                    </summary>
+                                                    <dl class="mt-2 pt-2 border-t border-ghost grid grid-cols-3 gap-3 text-[11px]">
+                                                        @if ($message->pickup_ms !== null)
+                                                            <div>
+                                                                <dt class="text-ink-subtle">{{ __('Pickup') }}</dt>
+                                                                <dd class="font-mono font-medium text-ink tabular-nums">{{ \App\Support\AgentModelCatalog::formatDurationMs($message->pickup_ms) }}</dd>
+                                                            </div>
+                                                        @endif
+                                                        @if ($message->setup_ms !== null)
+                                                            <div>
+                                                                <dt class="text-ink-subtle">{{ __('Setup') }}</dt>
+                                                                <dd class="font-mono font-medium text-ink tabular-nums">{{ \App\Support\AgentModelCatalog::formatDurationMs($message->setup_ms) }}</dd>
+                                                            </div>
+                                                        @endif
+                                                        @if ($message->answer_ms !== null)
+                                                            <div>
+                                                                <dt class="text-ink-subtle">{{ __('Answer') }}</dt>
+                                                                <dd class="font-mono font-medium text-ink tabular-nums">{{ \App\Support\AgentModelCatalog::formatDurationMs($message->answer_ms) }}</dd>
+                                                            </div>
+                                                        @endif
+                                                    </dl>
                                                 </details>
                                             @endif
 
@@ -854,7 +1131,7 @@ class extends Component
                                         </span>
                                     </div>
 
-                                    <div class="flex items-center gap-2 shrink-0">
+                                    <div class="flex flex-wrap items-center justify-end gap-2 min-w-0 max-w-full">
                                         @include('components.projects.ask.source-selector', [
                                             'sourceSummary' => $this->activeSourceSummary,
                                             'selectedSource' => $this->selectedSource,
@@ -865,6 +1142,11 @@ class extends Component
                                             'hasPendingReply' => $this->hasPendingReply,
                                         ])
 
+                                        @include('components.projects.ask.model-selector', [
+                                            'modelState' => $this->activeModelState,
+                                            'hasPendingReply' => $this->hasPendingReply,
+                                        ])
+
                                         <flux:button
                                             type="submit"
                                             size="sm"
@@ -872,13 +1154,23 @@ class extends Component
                                             icon="paper-airplane"
                                             :disabled="$this->hasPendingReply"
                                             data-test="send-ask-message"
-                                            class="max-md:min-h-11"
+                                            class="max-md:min-h-11 shrink-0"
                                         >
                                             {{ __('Send') }}
                                         </flux:button>
                                     </div>
                                 </div>
                             </div>
+
+                            @if ($this->staleModelNotice !== null)
+                                <p data-test="stale-model-note" role="status" class="text-xs text-ink-muted px-1">
+                                    {{ $this->staleModelNotice }}
+                                </p>
+                            @elseif ($this->activeModelState['isStale'])
+                                <p data-test="stale-model-note" role="status" class="text-xs text-ink-muted px-1">
+                                    {{ __('Previously selected model is no longer available on :device — using its default.', ['device' => $this->activeDevice?->name ?? __('this computer')]) }}
+                                </p>
+                            @endif
 
                             <flux:error name="draft" />
                         </form>

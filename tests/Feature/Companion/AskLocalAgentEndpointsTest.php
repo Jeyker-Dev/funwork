@@ -342,3 +342,40 @@ it('caps files_read at MAX_FILES_READ and enforces per-device rate limit', funct
         ->getJson(route('companion.asks.show', ['message' => $message->id]))
         ->assertTooManyRequests();
 });
+
+it('stores model_used and optional timing metrics on finish and rejects negative timings', function () {
+    $user = User::factory()->create();
+    [$device, $plainToken, , $message] = createPairedAskFor($user);
+
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson(route('companion.asks.finish', ['message' => $message->id]), [
+            'status' => AiMessageStatus::Completed->value,
+            'pickup_ms' => -5,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('pickup_ms');
+
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson(route('companion.asks.chunks.store', ['message' => $message->id]), [
+            'chunks' => [['sequence' => 1, 'text' => 'Answered quickly.']],
+        ])
+        ->assertCreated();
+
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson(route('companion.asks.finish', ['message' => $message->id]), [
+            'status' => AiMessageStatus::Completed->value,
+            'model_used' => 'gemini-4-neon-low',
+            'pickup_ms' => 1240,
+            'setup_ms' => 2850,
+            'answer_ms' => 15400,
+        ])
+        ->assertSuccessful()
+        ->assertJsonPath('message.model', 'gemini-4-neon-low');
+
+    $fresh = $message->fresh();
+
+    expect($fresh->model)->toBe('gemini-4-neon-low')
+        ->and($fresh->pickup_ms)->toBe(1240)
+        ->and($fresh->setup_ms)->toBe(2850)
+        ->and($fresh->answer_ms)->toBe(15400);
+});

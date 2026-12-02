@@ -47,10 +47,16 @@ class RetryAiReplyAction
                     throw CompanionDeviceOfflineException::make();
                 }
 
+                $resolvedModelId = $lockedConversation->resolveCompanionModelIdForSend($device);
                 $latestAssistant->resetToPendingForDevice($device);
-                $lockedConversation->touch();
 
-                ($this->createAskJob)($user, $lockedConversation->project, $device, $latestAssistant);
+                if ($lockedConversation->isDirty('agent_model_id')) {
+                    $lockedConversation->save();
+                } else {
+                    $lockedConversation->touch();
+                }
+
+                ($this->createAskJob)($user, $lockedConversation->project, $device, $latestAssistant, $resolvedModelId);
 
                 return [$latestAssistant->refresh(), false];
             }

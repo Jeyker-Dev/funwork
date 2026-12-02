@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\AiMessageRole;
 use App\Enums\AiMessageStatus;
+use App\Enums\CompanionAgentCli;
 use Database\Factories\AiConversationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -17,6 +18,7 @@ use Illuminate\Support\Str;
     'project_id',
     'ai_connection_id',
     'companion_device_id',
+    'agent_model_id',
     'title',
 ])]
 class AiConversation extends Model
@@ -61,15 +63,45 @@ class AiConversation extends Model
         $this->update([
             'ai_connection_id' => $connection->id,
             'companion_device_id' => null,
+            'agent_model_id' => null,
         ]);
     }
 
     public function selectCompanionDevice(CompanionDevice $device): void
     {
-        $this->update([
+        $attributes = [
             'companion_device_id' => $device->id,
             'ai_connection_id' => null,
+        ];
+
+        if ($this->companion_device_id !== $device->id) {
+            $attributes['agent_model_id'] = null;
+        }
+
+        $this->update($attributes);
+    }
+
+    public function selectAgentModel(?string $modelId): void
+    {
+        $this->update([
+            'agent_model_id' => $modelId,
         ]);
+    }
+
+    /**
+     * Resolves the model ID to send in an Ask job, clearing stale choices back to the device default.
+     */
+    public function resolveCompanionModelIdForSend(CompanionDevice $device): ?string
+    {
+        if ($this->agent_model_id !== null) {
+            if ($device->hasAgentModel(CompanionAgentCli::Antigravity, $this->agent_model_id)) {
+                return $this->agent_model_id;
+            }
+
+            $this->agent_model_id = null;
+        }
+
+        return $device->defaultAgentModelId(CompanionAgentCli::Antigravity);
     }
 
     public function hasPendingReply(): bool
