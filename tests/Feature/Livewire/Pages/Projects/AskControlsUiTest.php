@@ -1,0 +1,308 @@
+<?php
+
+use App\Enums\AgentPermissionStatus;
+use App\Enums\AiMessageRole;
+use App\Enums\AiMessageStatus;
+use App\Enums\CompanionAgentCli;
+use App\Models\AiConversation;
+use App\Models\AiMessage;
+use App\Models\AiMessagePermission;
+use App\Models\CompanionDevice;
+use App\Models\Project;
+use App\Models\User;
+use Illuminate\Support\Facades\Queue;
+use Livewire\Livewire;
+
+it('shows Stop in composer while pending, cancels preserving partial text with Stopped label, and re-enables sending', function () {
+    Queue::fake();
+
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'MacBook-Pro',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+    ]);
+
+    $conversation = AiConversation::factory()->create([
+        'user_id' => $owner->id,
+        'project_id' => $project->id,
+        'companion_device_id' => $device->id,
+    ]);
+
+    AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::User,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'Explain the architecture',
+    ]);
+
+    $pending = AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'companion_device_id' => $device->id,
+        'role' => AiMessageRole::Assistant,
+        'status' => AiMessageStatus::Pending,
+        'content' => 'Partial explanation here',
+        'device_label' => 'MacBook-Pro',
+    ]);
+
+    $component = Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
+        ->assertSeeHtml('data-test="stop-ask-message"')
+        ->assertDontSeeHtml('data-test="send-ask-message"')
+        ->assertSee('Partial explanation here');
+
+    $component->call('cancelReply')
+        ->assertHasNoErrors()
+        ->assertDontSeeHtml('data-test="stop-ask-message"')
+        ->assertSeeHtml('data-test="send-ask-message"')
+        ->assertSeeHtml('data-test="ask-message-stopped-'.$pending->id.'"')
+        ->assertSee('Stopped')
+        ->assertSee('Partial explanation here');
+
+    expect($pending->fresh()->status)->toBe(AiMessageStatus::Cancelled);
+});
+
+it('keeps the Stop button visible while pending even if the device goes offline mid-reply', function () {
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'MacBook-Pro',
+        'last_seen_at' => now()->subMinutes(10),
+        'linked_project_ids' => [$project->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+    ]);
+
+    $conversation = AiConversation::factory()->create([
+        'user_id' => $owner->id,
+        'project_id' => $project->id,
+        'companion_device_id' => $device->id,
+    ]);
+
+    AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::User,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'Question',
+    ]);
+
+    AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'companion_device_id' => $device->id,
+        'role' => AiMessageRole::Assistant,
+        'status' => AiMessageStatus::Pending,
+        'content' => '',
+        'device_label' => 'MacBook-Pro',
+    ]);
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
+        ->assertSeeHtml('data-test="stop-ask-message"');
+});
+
+it('renders inline approval cards inside the streaming answer and records Allow/Deny decisions', function () {
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'MacBook-Pro',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+    ]);
+
+    $conversation = AiConversation::factory()->create([
+        'user_id' => $owner->id,
+        'project_id' => $project->id,
+        'companion_device_id' => $device->id,
+    ]);
+
+    AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::User,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'Run tests and inspect memory',
+    ]);
+
+    $pending = AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'companion_device_id' => $device->id,
+        'role' => AiMessageRole::Assistant,
+        'status' => AiMessageStatus::Pending,
+        'content' => 'Let me run the suite first.',
+        'device_label' => 'MacBook-Pro',
+    ]);
+
+    $commandPermission = AiMessagePermission::factory()->for($pending, 'aiMessage')->create([
+        'acp_request_id' => 'tc-1',
+        'title' => 'php artisan test --compact',
+        'kind' => 'execute',
+    ]);
+
+    $mcpPermission = AiMessagePermission::factory()->for($pending, 'aiMessage')->create([
+        'acp_request_id' => 'tc-2',
+        'title' => 'MCP · engram · mem_search',
+        'kind' => 'execute',
+    ]);
+
+    $component = Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
+        ->assertSeeHtml('data-test="ask-permission-'.$commandPermission->id.'"')
+        ->assertSee('php artisan test --compact')
+        ->assertSee('MCP · engram · mem_search')
+        ->assertSee('Runs in your linked repository on MacBook-Pro')
+        ->assertSeeHtml('data-test="allow-ask-permission-'.$commandPermission->id.'"')
+        ->assertSeeHtml('data-test="deny-ask-permission-'.$commandPermission->id.'"');
+
+    $component->call('approvePermission', $commandPermission->id)
+        ->assertHasNoErrors();
+
+    $component->call('denyPermission', $mcpPermission->id)
+        ->assertHasNoErrors();
+
+    expect($commandPermission->fresh()->status)->toBe(AgentPermissionStatus::Allowed)
+        ->and($mcpPermission->fresh()->status)->toBe(AgentPermissionStatus::Denied);
+});
+
+it('renders collapsed Tools used groups for files, skills, MCP calls, and commands', function () {
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'MacBook-Pro',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+    ]);
+
+    $conversation = AiConversation::factory()->create([
+        'user_id' => $owner->id,
+        'project_id' => $project->id,
+        'companion_device_id' => $device->id,
+    ]);
+
+    AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::User,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'What conventions apply?',
+    ]);
+
+    AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'companion_device_id' => $device->id,
+        'role' => AiMessageRole::Assistant,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'Follow clean-code rules.',
+        'model' => 'gemini-4-neon-high',
+        'device_label' => 'MacBook-Pro',
+        'files_read' => ['.agents/skills/clean-code/SKILL.md', 'app/Models/Task.php'],
+        'tools_used' => [
+            'skills' => ['clean-code'],
+            'mcp_calls' => [
+                ['server' => 'engram', 'tool' => 'mem_search', 'outcome' => 'allowed'],
+            ],
+            'commands' => [
+                ['text' => 'php artisan test --compact', 'outcome' => 'denied'],
+            ],
+        ],
+    ]);
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
+        ->assertSeeHtml('data-test="ask-tools-used"')
+        ->assertDontSeeHtml('data-test="ask-tools-used" open')
+        ->assertSee('Tools used')
+        ->assertSee('clean-code')
+        ->assertSee('engram · mem_search')
+        ->assertSee('php artisan test --compact')
+        ->assertSee('app/Models/Task.php');
+});
+
+it('shows Regenerate only on latest assistant message and Edit only on latest user question', function () {
+    Queue::fake();
+
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'MacBook-Pro',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+        'agent_models' => [
+            CompanionAgentCli::Antigravity->value => [
+                'current_model_id' => 'gemini-4-neon-high',
+                'models' => [
+                    ['id' => 'gemini-4-neon-low', 'name' => 'Gemini 4 Neon (Low)'],
+                    ['id' => 'gemini-4-neon-high', 'name' => 'Gemini 4 Neon (High)'],
+                ],
+            ],
+        ],
+    ]);
+
+    $conversation = AiConversation::factory()->create([
+        'user_id' => $owner->id,
+        'project_id' => $project->id,
+        'companion_device_id' => $device->id,
+    ]);
+
+    $user1 = AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::User,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'First question',
+    ]);
+    $assistant1 = AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'companion_device_id' => $device->id,
+        'role' => AiMessageRole::Assistant,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'First answer',
+        'device_label' => 'MacBook-Pro',
+    ]);
+    $user2 = AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::User,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'Second question',
+    ]);
+    $assistant2 = AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'companion_device_id' => $device->id,
+        'role' => AiMessageRole::Assistant,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'Second answer',
+        'device_label' => 'MacBook-Pro',
+    ]);
+
+    $component = Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
+        ->assertDontSeeHtml('data-test="edit-user-message-'.$user1->id.'"')
+        ->assertSeeHtml('data-test="edit-user-message-'.$user2->id.'"')
+        ->assertDontSeeHtml('data-test="regenerate-ai-reply-'.$assistant1->id.'"')
+        ->assertSeeHtml('data-test="regenerate-ai-reply-'.$assistant2->id.'"');
+
+    // Edit latest question inline and save.
+    $component->call('startEditMessage', $user2->id)
+        ->assertSet('editingMessageId', $user2->id)
+        ->set('editingDraft', 'Second question edited')
+        ->call('saveEditedMessage')
+        ->assertHasNoErrors()
+        ->assertSee('Second question edited')
+        ->assertDontSee('Second answer')
+        ->assertSeeHtml('wire:poll');
+
+    expect($user2->fresh()->content)->toBe('Second question edited')
+        ->and(AiMessage::query()->find($assistant2->id))->toBeNull();
+
+    // Complete new reply, switch model, and regenerate.
+    $newPending = $conversation->messages()->where('status', AiMessageStatus::Pending->value)->firstOrFail();
+    $newPending->markCompleted('Answer to edited question', 'gemini-4-neon-high');
+
+    $component->call('$refresh')
+        ->call('selectAgentModel', 'gemini-4-neon-low')
+        ->call('regenerateReply', $newPending->id)
+        ->assertHasNoErrors()
+        ->assertSeeHtml('wire:poll');
+
+    expect($newPending->fresh()->status)->toBe(AiMessageStatus::Pending);
+});
