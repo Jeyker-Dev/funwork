@@ -2,11 +2,13 @@
 
 namespace App\Actions\Companion;
 
+use App\Enums\AgentPermissionStatus;
 use App\Enums\AiMessageRole;
 use App\Enums\AiMessageStatus;
 use App\Enums\CompanionJobStatus;
 use App\Enums\CompanionJobType;
 use App\Models\AiMessage;
+use App\Models\AiMessagePermission;
 use App\Models\CompanionDevice;
 use App\Models\CompanionJob;
 use Carbon\CarbonInterface;
@@ -15,7 +17,7 @@ use Illuminate\Support\Facades\DB;
 class ExpireCompanionAsksAction
 {
     /**
-     * @return array{failed_offline_asks: int, failed_timed_out_asks: int}
+     * @return array{expired_permissions: int, failed_offline_asks: int, failed_timed_out_asks: int}
      */
     public function __invoke(): array
     {
@@ -24,6 +26,12 @@ class ExpireCompanionAsksAction
         $timeoutCutoff = $now->copy()->subMinutes(AiMessage::COMPANION_TIMEOUT_MINUTES);
 
         return DB::transaction(function () use ($now, $onlineCutoff, $timeoutCutoff): array {
+            $expiredPermissions = AiMessagePermission::query()
+                ->expiredPending()
+                ->update([
+                    'status' => AgentPermissionStatus::Expired,
+                ]);
+
             $offlineIds = AiMessage::query()
                 ->where('role', AiMessageRole::Assistant->value)
                 ->where('status', AiMessageStatus::Pending->value)
@@ -54,6 +62,7 @@ class ExpireCompanionAsksAction
                         'error' => AiMessage::OFFLINE_FAILURE_REASON,
                     ]);
 
+                $this->expirePermissionsForMessages($offlineIds->all());
                 $this->failAskJobsForMessages($offlineIds->all(), AiMessage::OFFLINE_FAILURE_REASON, $now);
             }
 
@@ -78,14 +87,33 @@ class ExpireCompanionAsksAction
                         'error' => AiMessage::TIMEOUT_FAILURE_REASON,
                     ]);
 
+                $this->expirePermissionsForMessages($timedOutIds->all());
                 $this->failAskJobsForMessages($timedOutIds->all(), AiMessage::TIMEOUT_FAILURE_REASON, $now);
             }
 
             return [
+                'expired_permissions' => $expiredPermissions,
                 'failed_offline_asks' => $failedOffline,
                 'failed_timed_out_asks' => $failedTimedOut,
             ];
         });
+    }
+
+    /**
+     * @param  list<int>  $messageIds
+     */
+    private function expirePermissionsForMessages(array $messageIds): void
+    {
+        if ($messageIds === []) {
+            return;
+        }
+
+        AiMessagePermission::query()
+            ->whereIn('ai_message_id', $messageIds)
+            ->where('status', AgentPermissionStatus::Pending)
+            ->update([
+                'status' => AgentPermissionStatus::Expired,
+            ]);
     }
 
     /**

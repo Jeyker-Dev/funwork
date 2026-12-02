@@ -38,6 +38,11 @@ class AiConversationPolicy
         return $this->ownsWithProjectAccess($user, $aiConversation);
     }
 
+    public function decidePermission(User $user, AiConversation $aiConversation): bool
+    {
+        return $this->ownsWithProjectAccess($user, $aiConversation);
+    }
+
     private function ownsWithProjectAccess(User $user, AiConversation $aiConversation): bool
     {
         return $aiConversation->user_id === $user->id
