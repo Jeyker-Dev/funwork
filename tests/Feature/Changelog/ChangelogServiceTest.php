@@ -95,7 +95,7 @@ it('returns empty releases and null latest date when the changelog directory is 
 it('seeds resources/changelog with all real shipped releases in English', function () {
     $files = glob(resource_path('changelog/*.md'));
 
-    expect($files)->toHaveCount(7);
+    expect($files)->toHaveCount(11);
 
     $userWithProject = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $userWithProject->id]);
@@ -105,15 +105,22 @@ it('seeds resources/changelog with all real shipped releases in English', functi
     $releases = $service->releases($userWithProject);
 
     expect($releases->map(fn ($release) => $release->date->toDateString())->all())
-        ->toBe(['2026-11-26', '2026-11-25', '2026-11-24', '2026-11-23', '2026-11-22', '2026-11-21'])
+        ->toBe(['2026-12-01', '2026-11-28', '2026-11-26', '2026-11-25', '2026-11-24', '2026-11-23', '2026-11-22', '2026-11-21'])
         ->and($releases->map(fn ($release) => $release->formattedDate)->all())
-        ->toBe(['November 26, 2026', 'November 25, 2026', 'November 24, 2026', 'November 23, 2026', 'November 22, 2026', 'November 21, 2026']);
+        ->toBe(['December 1, 2026', 'November 28, 2026', 'November 26, 2026', 'November 25, 2026', 'November 24, 2026', 'November 23, 2026', 'November 22, 2026', 'November 21, 2026']);
 
     $allTitles = $releases
         ->flatMap(fn ($release) => $release->entries->pluck('title'))
         ->implode(' | ');
 
     expect($allTitles)
+        ->toContain('Agent runs from tasks')
+        ->toContain('Unified task side panel')
+        ->toContain('Meet Keystone')
+        ->toContain('AI provider connections')
+        ->toContain('Project Ask chat')
+        ->toContain('Companion computers')
+        ->toContain('Project health checks')
         ->toContain('GitHub repository docs sync')
         ->toContain('Daily digest by email')
         ->toContain('Copy context for AI')
@@ -139,7 +146,14 @@ it('seeds resources/changelog with all real shipped releases in English', functi
         ->flatMap(fn ($release) => $release->entries)
         ->keyBy('title');
 
-    expect($entriesByTitle['GitHub repository docs sync']->url)->toBe(route('project.settings', ['project' => $project]))
+    expect($entriesByTitle['Agent runs from tasks']->url)->toBe(route('project.tasks', ['project' => $project]))
+        ->and($entriesByTitle['Unified task side panel']->url)->toBe(route('project.tasks', ['project' => $project]))
+        ->and($entriesByTitle['Meet Keystone']->url)->toBeNull()
+        ->and($entriesByTitle['AI provider connections']->url)->toBe(route('integrations.edit'))
+        ->and($entriesByTitle['Project Ask chat']->url)->toBeNull()
+        ->and($entriesByTitle['Companion computers']->url)->toBe(route('integrations.edit'))
+        ->and($entriesByTitle['Project health checks']->url)->toBe(route('projects.show', ['project' => $project]))
+        ->and($entriesByTitle['GitHub repository docs sync']->url)->toBe(route('project.settings', ['project' => $project]))
         ->and($entriesByTitle['Daily digest by email']->url)->toBe(route('notifications.edit'))
         ->and($entriesByTitle['Copy context for AI']->url)->toBe(route('projects.show', ['project' => $project]))
         ->and($entriesByTitle['MCP project kickoff']->url)->toBe(route('integrations.edit'))
@@ -157,10 +171,15 @@ it('seeds resources/changelog with all real shipped releases in English', functi
         ->flatMap(fn ($release) => $release->entries)
         ->keyBy('title');
 
-    expect($withoutProjectEntries['Daily digest by email']->url)->toBe(route('notifications.edit'))
+    expect($withoutProjectEntries['AI provider connections']->url)->toBe(route('integrations.edit'))
+        ->and($withoutProjectEntries['Companion computers']->url)->toBe(route('integrations.edit'))
+        ->and($withoutProjectEntries['Daily digest by email']->url)->toBe(route('notifications.edit'))
         ->and($withoutProjectEntries['MCP project kickoff']->url)->toBe(route('integrations.edit'))
         ->and($withoutProjectEntries['Account settings']->url)->toBe(route('profile.edit'))
         ->and($withoutProjectEntries['Projects overview']->url)->toBe(route('projects'))
+        ->and($withoutProjectEntries['Agent runs from tasks']->url)->toBeNull()
+        ->and($withoutProjectEntries['Unified task side panel']->url)->toBeNull()
+        ->and($withoutProjectEntries['Project health checks']->url)->toBeNull()
         ->and($withoutProjectEntries['GitHub repository docs sync']->url)->toBeNull()
         ->and($withoutProjectEntries['Copy context for AI']->url)->toBeNull()
         ->and($withoutProjectEntries['Global quick capture']->url)->toBeNull()

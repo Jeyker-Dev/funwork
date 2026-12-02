@@ -6,6 +6,7 @@ use App\Http\Middleware\ForceJsonResponse;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Route;
@@ -31,6 +32,12 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prependToPriorityList(ThrottleRequests::class, AuthenticateCompanionDevice::class);
         $middleware->preventRequestForgery(except: [
             'webhooks/github/repository-connections/*',
+        ]);
+        $middleware->trimStrings(except: [
+            static fn (Request $request): bool => $request->is('api/companion/asks/*/chunks'),
+        ]);
+        $middleware->convertEmptyStringsToNull(except: [
+            static fn (Request $request): bool => $request->is('api/companion/asks/*/chunks'),
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

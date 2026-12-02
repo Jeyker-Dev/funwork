@@ -5,6 +5,7 @@ use App\Actions\Companion\PollCompanionPairingAction;
 use App\Actions\Companion\RecordCompanionHeartbeatAction;
 use App\Actions\Companion\StartCompanionPairingAction;
 use App\Http\Controllers\Companion\AppendAgentRunEventsController;
+use App\Http\Controllers\Companion\AppendCompanionAskChunksController;
 use App\Http\Controllers\Companion\ClaimCompanionJobController;
 use App\Http\Controllers\Companion\CompanionHeartbeatController;
 use App\Http\Controllers\Companion\CompanionMeController;
@@ -12,9 +13,11 @@ use App\Http\Controllers\Companion\CompleteCompanionJobController;
 use App\Http\Controllers\Companion\FailCompanionJobController;
 use App\Http\Controllers\Companion\FetchAgentRunDecisionsController;
 use App\Http\Controllers\Companion\FinishAgentRunController;
+use App\Http\Controllers\Companion\FinishCompanionAskController;
 use App\Http\Controllers\Companion\PollCompanionPairingController;
 use App\Http\Controllers\Companion\ReportAgentRunPermissionController;
 use App\Http\Controllers\Companion\ShowAgentRunController;
+use App\Http\Controllers\Companion\ShowCompanionAskController;
 use App\Http\Controllers\Companion\StartCompanionPairingController;
 use App\Http\Middleware\AuthenticateCompanionDevice;
 use Illuminate\Support\Facades\Route;
@@ -68,5 +71,17 @@ Route::middleware(AuthenticateCompanionDevice::class)->group(function (): void {
         Route::post('/runs/{run}/finish', FinishAgentRunController::class)
             ->whereNumber('run')
             ->name('companion.runs.finish');
+
+        Route::get('/asks/{message}', ShowCompanionAskController::class)
+            ->whereNumber('message')
+            ->name('companion.asks.show');
+
+        Route::post('/asks/{message}/chunks', AppendCompanionAskChunksController::class)
+            ->whereNumber('message')
+            ->name('companion.asks.chunks.store');
+
+        Route::post('/asks/{message}/finish', FinishCompanionAskController::class)
+            ->whereNumber('message')
+            ->name('companion.asks.finish');
     });
 });

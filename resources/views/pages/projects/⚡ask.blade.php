@@ -5,10 +5,15 @@ use App\Actions\AiConversations\RenameAiConversationAction;
 use App\Actions\AiConversations\RetryAiReplyAction;
 use App\Actions\AiConversations\SendAiMessageAction;
 use App\Actions\AiConversations\StartAiConversationAction;
+use App\Actions\AiConversations\SwitchAiConversationSourceAction;
+use App\Actions\Companion\EnsureDeviceReadyForProjectAction;
 use App\Enums\AiMessageRole;
+use App\Enums\CompanionAgentCli;
 use App\Exceptions\BusinessRuleException;
+use App\Models\AiConnection;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
+use App\Models\CompanionDevice;
 use App\Models\Project;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Collection;
@@ -46,6 +51,8 @@ class extends Component
 
     public string $renameTitle = '';
 
+    public string $selectedSource = '';
+
     public function mount(Project $project, ?AiConversation $conversation = null): void
     {
         $this->authorize('view', $project);
@@ -59,6 +66,8 @@ class extends Component
             $this->authorize('view', $conversation);
             $this->conversationId = $conversation->id;
         }
+
+        $this->syncSelectedSource();
     }
 
     #[Computed]
@@ -67,10 +76,110 @@ class extends Component
         return Project::query()->findOrFail($this->projectId);
     }
 
+    /**
+     * @return Collection<int, AiConnection>
+     */
     #[Computed]
-    public function hasAiConnection(): bool
+    public function availableConnections(): Collection
     {
-        return Auth::user()->aiConnections()->exists();
+        return Auth::user()
+            ->aiConnections()
+            ->orderByDesc('is_default')
+            ->latest('id')
+            ->get(['id', 'user_id', 'provider', 'label', 'model', 'is_default']);
+    }
+
+    /**
+     * @return Collection<int, CompanionDevice>
+     */
+    #[Computed]
+    public function allOwnDevices(): Collection
+    {
+        return CompanionDevice::query()
+            ->where('user_id', Auth::id())
+            ->whereNull('revoked_at')
+            ->latest('last_seen_at')
+            ->latest('id')
+            ->get(['id', 'user_id', 'name', 'platform', 'agents', 'linked_project_ids', 'last_seen_at', 'revoked_at']);
+    }
+
+    /**
+     * @return Collection<int, CompanionDevice>
+     */
+    #[Computed]
+    public function readyDevices(): Collection
+    {
+        $project = $this->project;
+
+        return $this->allOwnDevices
+            ->filter(static fn (CompanionDevice $device): bool => $device->isOnline()
+                && $device->hasLinkedProject($project)
+                && $device->hasDetectedAgent(CompanionAgentCli::Antigravity))
+            ->values();
+    }
+
+    /**
+     * @return Collection<int, CompanionDevice>
+     */
+    #[Computed]
+    public function unavailableDevices(): Collection
+    {
+        $readyIds = $this->readyDevices->pluck('id')->all();
+
+        return $this->allOwnDevices
+            ->reject(static fn (CompanionDevice $device): bool => in_array($device->id, $readyIds, true))
+            ->values();
+    }
+
+    #[Computed]
+    public function hasAvailableSource(): bool
+    {
+        return $this->availableConnections->isNotEmpty() || $this->readyDevices->isNotEmpty();
+    }
+
+    /**
+     * @return array{kind: string, label: string, isOnline: bool}
+     */
+    #[Computed]
+    public function activeSourceSummary(): array
+    {
+        if (str_starts_with($this->selectedSource, 'device:')) {
+            $deviceId = (int) substr($this->selectedSource, strlen('device:'));
+            $device = $this->allOwnDevices->firstWhere('id', $deviceId);
+
+            if ($device instanceof CompanionDevice) {
+                $isReady = $this->readyDevices->contains(fn (CompanionDevice $ready): bool => $ready->id === $device->id);
+
+                return [
+                    'kind' => 'device',
+                    'label' => __('Antigravity · :device', ['device' => $device->name]),
+                    'isOnline' => $isReady,
+                ];
+            }
+        }
+
+        if (str_starts_with($this->selectedSource, 'connection:')) {
+            $connectionId = (int) substr($this->selectedSource, strlen('connection:'));
+            $connection = $this->availableConnections->firstWhere('id', $connectionId);
+
+            if ($connection instanceof AiConnection) {
+                $label = filled($connection->model)
+                    ? $connection->displayName().' · '.$connection->model
+                    : $connection->displayName();
+
+                return [
+                    'kind' => 'connection',
+                    'label' => $label,
+                    'isOnline' => false,
+                ];
+            }
+        }
+
+        return [
+            'kind' => 'none',
+            'label' => __('Select source'),
+            'isOnline' => false,
+        ];
     }
 
     /**
@@ -97,7 +206,7 @@ class extends Component
         $conversation = AiConversation::query()
             ->where('user_id', Auth::id())
             ->where('project_id', $this->projectId)
-            ->find($this->conversationId, ['id', 'user_id', 'project_id', 'title', 'updated_at']);
+            ->find($this->conversationId, ['id', 'user_id', 'project_id', 'ai_connection_id', 'companion_device_id', 'title', 'updated_at']);
 
         return $conversation;
     }
@@ -114,7 +223,19 @@ class extends Component
             return new Collection;
         }
 
-        return $conversation->messages()->get(['id', 'ai_conversation_id', 'role', 'content', 'model', 'status', 'error', 'created_at']);
+        return $conversation->messages()->get([
+            'id',
+            'ai_conversation_id',
+            'companion_device_id',
+            'role',
+            'content',
+            'model',
+            'device_label',
+            'files_read',
+            'status',
+            'error',
+            'created_at',
+        ]);
     }
 
     #[Computed]
@@ -159,6 +280,7 @@ class extends Component
         $this->renameTitle = '';
         $this->resetErrorBag();
         $this->clearComputedCaches();
+        $this->syncSelectedSource();
 
         Flux::modal('ask-history-drawer')->close();
         $this->syncBrowserUrl($conversation);
@@ -173,9 +295,45 @@ class extends Component
         $this->renameTitle = '';
         $this->resetErrorBag();
         $this->clearComputedCaches();
+        $this->syncSelectedSource();
 
         Flux::modal('ask-history-drawer')->close();
         $this->syncBrowserUrl(null);
+    }
+
+    public function selectSource(
+        string $sourceKey,
+        SwitchAiConversationSourceAction $switchSource,
+        EnsureDeviceReadyForProjectAction $ensureDeviceReady,
+    ): void {
+        $this->resetErrorBag('draft');
+        $project = $this->project;
+        $this->authorize('view', $project);
+
+        $source = $this->parseSourceKey($sourceKey);
+        if ($source === null) {
+            return;
+        }
+
+        try {
+            if ($this->conversationId === null) {
+                if ($source instanceof CompanionDevice) {
+                    $ensureDeviceReady(Auth::user(), $source, $project);
+                }
+
+                $this->selectedSource = $sourceKey;
+                unset($this->activeSourceSummary);
+
+                return;
+            }
+
+            $conversation = $this->findConversationForProjectOrFail($this->conversationId);
+            $switchSource($conversation, Auth::user(), $source);
+            $this->selectedSource = $sourceKey;
+            $this->clearComputedCaches();
+        } catch (BusinessRuleException $exception) {
+            $this->addError('draft', $exception->getMessage());
+        }
     }
 
     public function askExample(
@@ -196,11 +354,12 @@ class extends Component
         $this->authorize('view', $project);
 
         $content = $this->draft;
+        $selectedSource = $this->parseSourceKey($this->selectedSource);
 
         try {
             if ($this->conversationId === null) {
-                $conversation = DB::transaction(function () use ($startConversation, $sendMessage, $project, $content): AiConversation {
-                    $started = $startConversation(Auth::user(), $project);
+                $conversation = DB::transaction(function () use ($startConversation, $sendMessage, $project, $content, $selectedSource): AiConversation {
+                    $started = $startConversation(Auth::user(), $project, $selectedSource);
                     $sendMessage($started, Auth::user(), $content);
 
                     return $started;
@@ -209,6 +368,7 @@ class extends Component
                 $this->conversationId = $conversation->id;
                 $this->draft = '';
                 $this->clearComputedCaches();
+                $this->syncSelectedSource();
                 $this->syncBrowserUrl($conversation);
 
                 return;
@@ -330,7 +490,70 @@ class extends Component
             $this->messages,
             $this->hasPendingReply,
             $this->latestFailedAssistantMessageId,
+            $this->availableConnections,
+            $this->allOwnDevices,
+            $this->readyDevices,
+            $this->unavailableDevices,
+            $this->hasAvailableSource,
+            $this->activeSourceSummary,
         );
+    }
+
+    private function syncSelectedSource(): void
+    {
+        $conversation = $this->activeConversation;
+
+        if ($conversation instanceof AiConversation) {
+            if ($conversation->companion_device_id !== null) {
+                $this->selectedSource = 'device:'.$conversation->companion_device_id;
+
+                return;
+            }
+
+            if ($conversation->ai_connection_id !== null) {
+                $this->selectedSource = 'connection:'.$conversation->ai_connection_id;
+
+                return;
+            }
+        }
+
+        $firstConnection = $this->availableConnections->first();
+        if ($firstConnection instanceof AiConnection) {
+            $this->selectedSource = 'connection:'.$firstConnection->id;
+
+            return;
+        }
+
+        $firstDevice = $this->readyDevices->first();
+        if ($firstDevice instanceof CompanionDevice) {
+            $this->selectedSource = 'device:'.$firstDevice->id;
+
+            return;
+        }
+
+        $this->selectedSource = '';
+    }
+
+    private function parseSourceKey(string $sourceKey): AiConnection|CompanionDevice|null
+    {
+        if (str_starts_with($sourceKey, 'device:')) {
+            $deviceId = (int) substr($sourceKey, strlen('device:'));
+
+            return CompanionDevice::query()
+                ->where('user_id', Auth::id())
+                ->whereNull('revoked_at')
+                ->find($deviceId);
+        }
+
+        if (str_starts_with($sourceKey, 'connection:')) {
+            $connectionId = (int) substr($sourceKey, strlen('connection:'));
+
+            return AiConnection::query()
+                ->where('user_id', Auth::id())
+                ->find($connectionId);
+        }
+
+        return null;
     }
 
     private function syncBrowserUrl(?AiConversation $conversation): void
@@ -418,7 +641,7 @@ class extends Component
                                 </p>
                             </div>
 
-                            @if ($this->hasAiConnection)
+                            @if ($this->hasAvailableSource)
                                 <div class="w-full max-w-lg flex flex-col gap-2.5 text-left">
                                     @foreach ($this->exampleQuestions as $index => $question)
                                         <button
@@ -447,7 +670,29 @@ class extends Component
                                     </div>
 
                                     <div class="flex-1 min-w-0 max-w-full flex flex-col gap-2.5">
+                                        @if ($message->isFromCompanion())
+                                            <div class="flex items-center gap-2 text-xs text-ink-muted">
+                                                <flux:icon.computer-desktop variant="micro" class="size-3.5 text-accent-content shrink-0" aria-hidden="true" />
+                                                <span class="font-medium text-ink truncate">
+                                                    {{ __('Antigravity on :device', ['device' => $message->device_label]) }}
+                                                </span>
+                                                @if ($message->status->isPending())
+                                                    <span class="size-1.5 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none shrink-0" aria-hidden="true"></span>
+                                                @elseif ($message->status->isCompleted())
+                                                    <span class="size-1.5 rounded-full bg-emerald-500 shrink-0" aria-hidden="true"></span>
+                                                @else
+                                                    <span class="size-1.5 rounded-full bg-danger shrink-0" aria-hidden="true"></span>
+                                                @endif
+                                            </div>
+                                        @endif
+
                                         @if ($message->status->isPending())
+                                            @if (filled($message->content))
+                                                <div class="markdown-content text-sm min-w-0 max-w-full overflow-hidden">
+                                                    {{ \App\Support\AiReplyFormatter::toHtml($message->content) }}
+                                                </div>
+                                            @endif
+
                                             <div role="status" class="inline-flex items-center gap-2.5 py-2 text-sm text-ink-muted">
                                                 <span class="inline-flex items-center gap-1" aria-hidden="true">
                                                     <span class="size-1.5 rounded-full bg-brand animate-bounce motion-reduce:animate-none"></span>
@@ -481,6 +726,32 @@ class extends Component
                                             <div class="markdown-content text-sm min-w-0 max-w-full overflow-hidden">
                                                 {{ \App\Support\AiReplyFormatter::toHtml($message->content) }}
                                             </div>
+
+                                            @php $filesRead = is_array($message->files_read) ? $message->files_read : []; @endphp
+                                            @if ($filesRead !== [])
+                                                <details class="group rounded-xl border border-ghost bg-surface-low/60 dark:bg-surface-low px-3.5 py-2 text-xs text-ink-muted">
+                                                    <summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded">
+                                                        <span class="flex items-center gap-2 min-w-0">
+                                                            <flux:icon.folder-open variant="micro" class="size-4 text-accent-content shrink-0" aria-hidden="true" />
+                                                            <span class="font-medium text-ink shrink-0">
+                                                                {{ trans_choice('Read :count file|Read :count files', count($filesRead), ['count' => count($filesRead)]) }}:
+                                                            </span>
+                                                            <span class="font-mono text-ink-muted truncate">
+                                                                {{ implode(', ', array_slice($filesRead, 0, 3)) }}@if (count($filesRead) > 3), …@endif
+                                                            </span>
+                                                        </span>
+                                                        <flux:icon.chevron-down variant="micro" class="size-4 text-ink-subtle shrink-0 transition-transform duration-150 group-open:rotate-180" aria-hidden="true" />
+                                                    </summary>
+                                                    <ul class="mt-2 pt-2 border-t border-ghost space-y-1 font-mono text-[11px] text-ink-muted wrap-anywhere">
+                                                        @foreach ($filesRead as $filePath)
+                                                            <li class="flex items-center gap-1.5">
+                                                                <span class="text-ink-subtle select-none" aria-hidden="true">·</span>
+                                                                <code>{{ $filePath }}</code>
+                                                            </li>
+                                                        @endforeach
+                                                    </ul>
+                                                </details>
+                                            @endif
 
                                             <div
                                                 class="flex flex-wrap items-center justify-between gap-2 pt-1"
@@ -525,13 +796,13 @@ class extends Component
             {{-- Composer / Missing Connection Footer --}}
             <footer class="px-4 sm:px-6 py-4 border-t border-ghost bg-surface-low/40 shrink-0 min-w-0">
                 <div class="max-w-3xl mx-auto w-full min-w-0">
-                    @if (! $this->hasAiConnection)
+                    @if (! $this->hasAvailableSource)
                         <flux:callout
                             variant="warning"
                             icon="key"
                             inline
-                            :heading="__('No AI connection configured')"
-                            :text="__('Add an AI provider API key in Settings → Integrations to start asking questions.')"
+                            :heading="__('No AI source configured')"
+                            :text="__('Add an AI provider API key or pair a computer in Settings → Integrations to start asking questions.')"
                         >
                             <x-slot name="actions">
                                 <flux:button
@@ -583,17 +854,29 @@ class extends Component
                                         </span>
                                     </div>
 
-                                    <flux:button
-                                        type="submit"
-                                        size="sm"
-                                        variant="primary"
-                                        icon="paper-airplane"
-                                        :disabled="$this->hasPendingReply"
-                                        data-test="send-ask-message"
-                                        class="max-md:min-h-11"
-                                    >
-                                        {{ __('Send') }}
-                                    </flux:button>
+                                    <div class="flex items-center gap-2 shrink-0">
+                                        @include('components.projects.ask.source-selector', [
+                                            'sourceSummary' => $this->activeSourceSummary,
+                                            'selectedSource' => $this->selectedSource,
+                                            'readyDevices' => $this->readyDevices,
+                                            'unavailableDevices' => $this->unavailableDevices,
+                                            'availableConnections' => $this->availableConnections,
+                                            'project' => $this->project,
+                                            'hasPendingReply' => $this->hasPendingReply,
+                                        ])
+
+                                        <flux:button
+                                            type="submit"
+                                            size="sm"
+                                            variant="primary"
+                                            icon="paper-airplane"
+                                            :disabled="$this->hasPendingReply"
+                                            data-test="send-ask-message"
+                                            class="max-md:min-h-11"
+                                        >
+                                            {{ __('Send') }}
+                                        </flux:button>
+                                    </div>
                                 </div>
                             </div>
 
