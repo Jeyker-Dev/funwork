@@ -24,6 +24,7 @@ class FinishCompanionAskController extends Controller
                 'status' => $finishedMessage->status->value,
                 'model' => $finishedMessage->model,
                 'files_read' => $finishedMessage->files_read ?? [],
+                'tools_used' => $finishedMessage->tools_used,
             ],
         ]);
     }

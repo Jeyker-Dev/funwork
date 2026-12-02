@@ -28,11 +28,24 @@ class FinishCompanionAskRequest extends FormRequest
                 Rule::in([
                     AiMessageStatus::Completed->value,
                     AiMessageStatus::Failed->value,
+                    AiMessageStatus::Cancelled->value,
                 ]),
             ],
             'usage' => ['nullable', 'array'],
             'files_read' => ['nullable', 'array'],
             'files_read.*' => ['required', 'string', 'max:'.AiMessage::MAX_FILE_PATH_LENGTH],
+            'tools_used' => ['nullable', 'array'],
+            'tools_used.files_read' => ['nullable', 'array'],
+            'tools_used.files_read.*' => ['required', 'string', 'max:'.AiMessage::MAX_FILE_PATH_LENGTH],
+            'tools_used.mcp_calls' => ['nullable', 'array'],
+            'tools_used.mcp_calls.*' => ['required', 'array'],
+            'tools_used.mcp_calls.*.server' => ['required', 'string', 'max:'.AiMessage::MAX_TOOL_NAME_LENGTH],
+            'tools_used.mcp_calls.*.tool' => ['required', 'string', 'max:'.AiMessage::MAX_TOOL_NAME_LENGTH],
+            'tools_used.mcp_calls.*.outcome' => ['required', 'string', Rule::in(AiMessage::ALLOWED_TOOL_OUTCOMES)],
+            'tools_used.commands' => ['nullable', 'array'],
+            'tools_used.commands.*' => ['required', 'array'],
+            'tools_used.commands.*.text' => ['required', 'string', 'max:'.AiMessage::MAX_COMMAND_TEXT_LENGTH],
+            'tools_used.commands.*.outcome' => ['required', 'string', Rule::in(AiMessage::ALLOWED_TOOL_OUTCOMES)],
             'failure_reason' => ['nullable', 'string', 'max:'.AiMessage::MAX_FAILURE_REASON_LENGTH],
             'error' => ['nullable', 'string', 'max:'.AiMessage::MAX_FAILURE_REASON_LENGTH],
             'model_used' => ['nullable', 'string', 'max:'.CompanionHeartbeatData::MAX_MODEL_ID_LENGTH],
@@ -48,7 +61,7 @@ class FinishCompanionAskRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'status.in' => 'Finish status must be completed or failed.',
+            'status.in' => 'Finish status must be completed, failed, or cancelled.',
         ];
     }
 
@@ -58,6 +71,7 @@ class FinishCompanionAskRequest extends FormRequest
          *     status: string,
          *     usage?: array<string, mixed>|null,
          *     files_read?: list<string>|null,
+         *     tools_used?: array<string, mixed>|null,
          *     failure_reason?: ?string,
          *     error?: ?string,
          *     model_used?: ?string,
@@ -82,6 +96,7 @@ class FinishCompanionAskRequest extends FormRequest
             status: AiMessageStatus::from($validated['status']),
             usage: $validated['usage'] ?? null,
             filesRead: $validated['files_read'] ?? null,
+            toolsUsed: $validated['tools_used'] ?? null,
             failureReason: $failureReason,
             modelUsed: $modelUsed,
             pickupMs: isset($validated['pickup_ms']) ? (int) $validated['pickup_ms'] : null,

@@ -7,6 +7,7 @@ enum AiMessageStatus: string
     case Pending = 'pending';
     case Completed = 'completed';
     case Failed = 'failed';
+    case Cancelled = 'cancelled';
 
     public function isPending(): bool
     {
@@ -21,5 +22,10 @@ enum AiMessageStatus: string
     public function isFailed(): bool
     {
         return $this === self::Failed;
+    }
+
+    public function isCancelled(): bool
+    {
+        return $this === self::Cancelled;
     }
 }
