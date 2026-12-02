@@ -1,0 +1,54 @@
+<?php
+
+namespace App\Actions\Companion;
+
+use App\Data\Companion\ReportAgentRunPermissionData;
+use App\Enums\AgentPermissionStatus;
+use App\Exceptions\Companion\AskMessageAlreadyFinishedException;
+use App\Exceptions\Companion\DuplicateAgentPermissionRequestException;
+use App\Models\AiMessagePermission;
+use App\Models\CompanionDevice;
+use Illuminate\Support\Facades\DB;
+
+class ReportAskPermissionAction
+{
+    public function __construct(
+        private readonly FindDeviceAskMessageAction $findDeviceAskMessage,
+    ) {}
+
+    public function __invoke(CompanionDevice $device, int $messageId, ReportAgentRunPermissionData $input): AiMessagePermission
+    {
+        return DB::transaction(function () use ($device, $messageId, $input): AiMessagePermission {
+            $message = $this->findDeviceAskMessage->findForUpdate($device, $messageId);
+
+            if (! $message->status->isPending()) {
+                throw AskMessageAlreadyFinishedException::make();
+            }
+
+            $alreadyExists = AiMessagePermission::query()
+                ->where('ai_message_id', $message->id)
+                ->where('acp_request_id', $input->acpRequestId)
+                ->exists();
+
+            if ($alreadyExists) {
+                throw DuplicateAgentPermissionRequestException::make();
+            }
+
+            $now = now();
+
+            $permission = AiMessagePermission::query()->create([
+                'ai_message_id' => $message->id,
+                'acp_request_id' => $input->acpRequestId,
+                'title' => $input->title,
+                'kind' => $input->kind,
+                'options' => $input->options,
+                'status' => AgentPermissionStatus::Pending,
+                'expires_at' => $now->copy()->addSeconds(AiMessagePermission::DECISION_TIMEOUT_SECONDS),
+            ]);
+
+            $message->touch();
+
+            return $permission;
+        });
+    }
+}

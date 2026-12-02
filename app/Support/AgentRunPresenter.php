@@ -128,12 +128,12 @@ class AgentRunPresenter
 
     public function allowOptionId(AgentRunPermission $permission): ?string
     {
-        return $this->findOptionIdByKinds($permission, ['allow_once', 'allow_always'], 'allow');
+        return $permission->allowOptionId();
     }
 
     public function rejectOptionId(AgentRunPermission $permission): ?string
     {
-        return $this->findOptionIdByKinds($permission, ['reject_once', 'reject_always'], 'reject');
+        return $permission->rejectOptionId();
     }
 
     /**
@@ -457,29 +457,5 @@ class AgentRunPresenter
         }
 
         return $matches[2] !== '' ? $matches[2] : $matches[1];
-    }
-
-    /**
-     * @param  list<string>  $preferredKinds
-     */
-    private function findOptionIdByKinds(AgentRunPermission $permission, array $preferredKinds, string $kindPrefix): ?string
-    {
-        $options = is_array($permission->options) ? $permission->options : [];
-
-        foreach ($preferredKinds as $preferredKind) {
-            foreach ($options as $option) {
-                if (is_array($option) && strtolower((string) ($option['kind'] ?? '')) === $preferredKind && is_string($option['optionId'] ?? null)) {
-                    return $option['optionId'];
-                }
-            }
-        }
-
-        foreach ($options as $option) {
-            if (is_array($option) && str_starts_with(strtolower((string) ($option['kind'] ?? '')), $kindPrefix) && is_string($option['optionId'] ?? null)) {
-                return $option['optionId'];
-            }
-        }
-
-        return null;
     }
 }

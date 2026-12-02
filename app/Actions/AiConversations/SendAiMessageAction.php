@@ -2,19 +2,15 @@
 
 namespace App\Actions\AiConversations;
 
-use App\Actions\Companion\CreateAskAgentJobAction;
-use App\Actions\Companion\EnsureDeviceReadyForProjectAction;
+use App\Actions\AiConversations\Support\ConversationReplyQueue;
 use App\Enums\AiMessageRole;
 use App\Enums\AiMessageStatus;
 use App\Exceptions\AiConversations\AiMessageTooLongException;
 use App\Exceptions\AiConversations\AiRateLimitExceededException;
 use App\Exceptions\AiConversations\AiReplyPendingException;
 use App\Exceptions\AiConversations\EmptyAiMessageException;
-use App\Exceptions\Companion\CompanionDeviceOfflineException;
-use App\Jobs\GenerateAiReplyJob;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
-use App\Models\CompanionDevice;
 use App\Models\User;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Support\Facades\DB;
@@ -30,8 +26,7 @@ class SendAiMessageAction
     public const string RATE_LIMITER_NAME = 'ai-messages';
 
     public function __construct(
-        private readonly EnsureDeviceReadyForProjectAction $ensureDeviceReady,
-        private readonly CreateAskAgentJobAction $createAskJob,
+        private readonly ConversationReplyQueue $replyQueue,
     ) {}
 
     public function __invoke(AiConversation $conversation, User $user, string $content): AiMessage
@@ -54,7 +49,7 @@ class SendAiMessageAction
             throw AiRateLimitExceededException::forSeconds(RateLimiter::availableIn($limit->key));
         }
 
-        [$assistantMessage, $dispatchesApiJob] = DB::transaction(function () use ($conversation, $user, $trimmed): array {
+        $assistantMessage = DB::transaction(function () use ($conversation, $user, $trimmed): AiMessage {
             $lockedConversation = AiConversation::query()
                 ->with(['project', 'companionDevice'])
                 ->lockForUpdate()
@@ -62,17 +57,6 @@ class SendAiMessageAction
 
             if ($lockedConversation->hasPendingReply()) {
                 throw AiReplyPendingException::make();
-            }
-
-            $usesCompanion = $lockedConversation->usesCompanionDevice();
-            $device = $lockedConversation->companionDevice;
-
-            if ($usesCompanion) {
-                if (! $device instanceof CompanionDevice) {
-                    throw CompanionDeviceOfflineException::make();
-                }
-
-                ($this->ensureDeviceReady)($user, $device, $lockedConversation->project);
             }
 
             $lockedConversation->messages()->create([
@@ -85,43 +69,11 @@ class SendAiMessageAction
                 $lockedConversation->title = $lockedConversation->generateTitleFromQuestion($trimmed);
             }
 
-            $resolvedModelId = null;
-
-            if ($usesCompanion && $device instanceof CompanionDevice) {
-                $resolvedModelId = $lockedConversation->resolveCompanionModelIdForSend($device);
-            }
-
-            $lockedConversation->updated_at = now();
-            $lockedConversation->save();
-
-            if ($usesCompanion && $device instanceof CompanionDevice) {
-                $assistantMessage = $lockedConversation->messages()->create([
-                    'companion_device_id' => $device->id,
-                    'role' => AiMessageRole::Assistant,
-                    'content' => '',
-                    'device_label' => $device->name,
-                    'status' => AiMessageStatus::Pending,
-                ]);
-
-                ($this->createAskJob)($user, $lockedConversation->project, $device, $assistantMessage, $resolvedModelId);
-
-                return [$assistantMessage, false];
-            }
-
-            $assistantMessage = $lockedConversation->messages()->create([
-                'role' => AiMessageRole::Assistant,
-                'content' => '',
-                'status' => AiMessageStatus::Pending,
-            ]);
-
-            return [$assistantMessage, true];
+            return $this->replyQueue->createPendingReply($lockedConversation, $user);
         });
 
         RateLimiter::hit($limit->key, $limit->decaySeconds);
-
-        if ($dispatchesApiJob) {
-            GenerateAiReplyJob::dispatch($assistantMessage);
-        }
+        $this->replyQueue->dispatchJobIfApi($assistantMessage);
 
         return $assistantMessage;
     }

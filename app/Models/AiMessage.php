@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'ai_conversation_id',
@@ -18,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'model',
     'device_label',
     'files_read',
+    'tools_used',
     'usage',
     'last_chunk_sequence',
     'pickup_ms',
@@ -41,6 +43,21 @@ class AiMessage extends Model
 
     public const int MAX_FILES_READ = 50;
 
+    public const int MAX_SKILLS_READ = 30;
+
+    public const int MAX_MCP_CALLS = 50;
+
+    public const int MAX_COMMAND_TOOLS = 50;
+
+    public const int MAX_TOOL_NAME_LENGTH = 120;
+
+    public const int MAX_COMMAND_TEXT_LENGTH = 500;
+
+    /**
+     * @var list<string>
+     */
+    public const array ALLOWED_TOOL_OUTCOMES = ['allowed', 'denied', 'failed'];
+
     public const int MAX_FILE_PATH_LENGTH = 500;
 
     public const int MAX_FAILURE_REASON_LENGTH = 1_000;
@@ -59,6 +76,7 @@ class AiMessage extends Model
             'role' => AiMessageRole::class,
             'status' => AiMessageStatus::class,
             'files_read' => 'array',
+            'tools_used' => 'array',
             'usage' => 'array',
             'last_chunk_sequence' => 'integer',
             'pickup_ms' => 'integer',
@@ -77,6 +95,11 @@ class AiMessage extends Model
         return $this->belongsTo(CompanionDevice::class, 'companion_device_id');
     }
 
+    public function permissions(): HasMany
+    {
+        return $this->hasMany(AiMessagePermission::class, 'ai_message_id')->orderBy('id');
+    }
+
     public function isFromCompanion(): bool
     {
         return filled($this->device_label) || $this->companion_device_id !== null;
@@ -85,6 +108,35 @@ class AiMessage extends Model
     public function hasTimings(): bool
     {
         return $this->pickup_ms !== null || $this->setup_ms !== null || $this->answer_ms !== null;
+    }
+
+    /**
+     * @return array{
+     *     files: list<string>,
+     *     skills: list<string>,
+     *     mcp_calls: list<array{server: string, tool: string, outcome: string}>,
+     *     commands: list<array{text: string, outcome: string}>,
+     * }
+     */
+    public function groupedToolsUsed(): array
+    {
+        $tools = is_array($this->tools_used) ? $this->tools_used : [];
+
+        return [
+            'files' => is_array($this->files_read) ? array_values($this->files_read) : [],
+            'skills' => is_array($tools['skills'] ?? null) ? array_values($tools['skills']) : [],
+            'mcp_calls' => is_array($tools['mcp_calls'] ?? null) ? array_values($tools['mcp_calls']) : [],
+            'commands' => is_array($tools['commands'] ?? null) ? array_values($tools['commands']) : [],
+        ];
+    }
+
+    public function hasRichToolsUsed(): bool
+    {
+        $grouped = $this->groupedToolsUsed();
+
+        return $grouped['skills'] !== []
+            || $grouped['mcp_calls'] !== []
+            || $grouped['commands'] !== [];
     }
 
     public function markCompleted(string $content, string $model): void
@@ -97,11 +149,61 @@ class AiMessage extends Model
         ]);
     }
 
+    public function markCompletedIfPending(string $content, string $model): bool
+    {
+        $affected = self::query()
+            ->whereKey($this->id)
+            ->where('status', AiMessageStatus::Pending->value)
+            ->update([
+                'content' => $content,
+                'model' => $model,
+                'status' => AiMessageStatus::Completed->value,
+                'error' => null,
+                'updated_at' => now(),
+            ]);
+
+        if ($affected === 1) {
+            $this->refresh();
+
+            return true;
+        }
+
+        return false;
+    }
+
     public function markFailed(string $error): void
     {
         $this->update([
             'status' => AiMessageStatus::Failed,
             'error' => $error,
+        ]);
+    }
+
+    public function markFailedIfPending(string $error): bool
+    {
+        $affected = self::query()
+            ->whereKey($this->id)
+            ->where('status', AiMessageStatus::Pending->value)
+            ->update([
+                'status' => AiMessageStatus::Failed->value,
+                'error' => $error,
+                'updated_at' => now(),
+            ]);
+
+        if ($affected === 1) {
+            $this->refresh();
+
+            return true;
+        }
+
+        return false;
+    }
+
+    public function markCancelled(): void
+    {
+        $this->update([
+            'status' => AiMessageStatus::Cancelled,
+            'error' => null,
         ]);
     }
 
@@ -113,6 +215,7 @@ class AiMessage extends Model
             'content' => '',
             'model' => null,
             'files_read' => null,
+            'tools_used' => null,
             'usage' => null,
             'last_chunk_sequence' => 0,
             'pickup_ms' => null,
@@ -131,6 +234,7 @@ class AiMessage extends Model
             'content' => '',
             'model' => null,
             'files_read' => null,
+            'tools_used' => null,
             'usage' => null,
             'last_chunk_sequence' => 0,
             'pickup_ms' => null,

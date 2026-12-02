@@ -63,13 +63,13 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
             || ! $conversation->project instanceof Project
             || ! $conversation->user instanceof User
         ) {
-            $message->markFailed(self::GENERIC_ERROR_MESSAGE);
+            $message->markFailedIfPending(self::GENERIC_ERROR_MESSAGE);
 
             return;
         }
 
         if (! $conversation->user->can('view', $conversation->project)) {
-            $message->markFailed(self::PROJECT_ACCESS_LOST_MESSAGE);
+            $message->markFailedIfPending(self::PROJECT_ACCESS_LOST_MESSAGE);
 
             return;
         }
@@ -81,7 +81,7 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
         $connection = $conversation->preferredAiConnection();
 
         if (! $connection instanceof AiConnection) {
-            $message->markFailed(MissingAiConnectionException::make()->getMessage());
+            $message->markFailedIfPending(MissingAiConnectionException::make()->getMessage());
 
             return;
         }
@@ -93,7 +93,7 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
             ->first();
 
         if (! $currentUserMessage instanceof AiMessage) {
-            $message->markFailed(self::GENERIC_ERROR_MESSAGE);
+            $message->markFailedIfPending(self::GENERIC_ERROR_MESSAGE);
 
             return;
         }
@@ -102,13 +102,15 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
             $chatMessages = ($buildMessages)($conversation, $currentUserMessage);
             $reply = $resolver->resolve($connection)->chat($connection, $chatMessages);
 
-            $message->markCompleted($reply->text, $reply->model);
-            $conversation->touch();
+            if ($message->markCompletedIfPending($reply->text, $reply->model)) {
+                $conversation->touch();
+            }
         } catch (BusinessRuleException $exception) {
-            $message->markFailed($exception->getMessage());
+            $message->markFailedIfPending($exception->getMessage());
         } catch (Throwable $exception) {
-            $message->markFailed(self::GENERIC_ERROR_MESSAGE);
-            report($this->scrubApiKey($exception, $connection));
+            if ($message->markFailedIfPending(self::GENERIC_ERROR_MESSAGE)) {
+                report($this->scrubApiKey($exception, $connection));
+            }
         }
     }
 
@@ -120,8 +122,8 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
     {
         $message = $this->assistantMessage->fresh();
 
-        if ($message instanceof AiMessage && $message->status->isPending()) {
-            $message->markFailed(self::GENERIC_ERROR_MESSAGE);
+        if ($message instanceof AiMessage) {
+            $message->markFailedIfPending(self::GENERIC_ERROR_MESSAGE);
         }
     }
 

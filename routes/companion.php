@@ -12,11 +12,13 @@ use App\Http\Controllers\Companion\CompanionMeController;
 use App\Http\Controllers\Companion\CompleteCompanionJobController;
 use App\Http\Controllers\Companion\FailCompanionJobController;
 use App\Http\Controllers\Companion\FetchAgentRunDecisionsController;
+use App\Http\Controllers\Companion\FetchAskDecisionsController;
 use App\Http\Controllers\Companion\FinishAgentRunController;
 use App\Http\Controllers\Companion\FinishCompanionAskController;
 use App\Http\Controllers\Companion\ListCompanionJobsController;
 use App\Http\Controllers\Companion\PollCompanionPairingController;
 use App\Http\Controllers\Companion\ReportAgentRunPermissionController;
+use App\Http\Controllers\Companion\ReportAskPermissionController;
 use App\Http\Controllers\Companion\ShowAgentRunController;
 use App\Http\Controllers\Companion\ShowCompanionAskController;
 use App\Http\Controllers\Companion\StartCompanionPairingController;
@@ -86,6 +88,14 @@ Route::middleware(AuthenticateCompanionDevice::class)->group(function (): void {
         Route::post('/asks/{message}/chunks', AppendCompanionAskChunksController::class)
             ->whereNumber('message')
             ->name('companion.asks.chunks.store');
+
+        Route::post('/asks/{message}/permissions', ReportAskPermissionController::class)
+            ->whereNumber('message')
+            ->name('companion.asks.permissions.store');
+
+        Route::get('/asks/{message}/permissions/decisions', FetchAskDecisionsController::class)
+            ->whereNumber('message')
+            ->name('companion.asks.permissions.decisions');
 
         Route::post('/asks/{message}/finish', FinishCompanionAskController::class)
             ->whereNumber('message')

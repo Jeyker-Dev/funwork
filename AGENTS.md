@@ -32,6 +32,14 @@ composer lint
 composer config http-basic.composer.fluxui.dev "${FLUX_USERNAME}" "${FLUX_LICENSE_KEY}"
 ```
 
+## Commits y tamaño de cambios
+
+- Commits en Conventional Commits con título y cuerpo separados por una línea en blanco. Sin líneas `Co-Authored-By` ni atribución de IA.
+- Cada commit es una unidad de trabajo revisable de unas 400 líneas añadidas o modificadas (adiciones más borrados), con sus tests y docs junto al comportamiento.
+- Un cambio con riesgo alto (datos, seguridad, contratos públicos, concurrencia, delivery o entorno) va en su propio commit.
+- Si una feature supera ese tamaño, se parte en commits antes de seguir. Cuando el tamaño no se pueda partir sin romper el comportamiento, se explica en el cuerpo del commit.
+- Push, creación de PR y merge son decisiones del usuario.
+
 ## Documentación
 
 `docs/` es la fuente de verdad (ver `docs/README.md`) y se mantiene según la skill `project-docs`. Las features grandes abren `odd/tasks/<feature>.md`. `docs/archive/` (OpenSpec/SDD y ADRs históricos) es solo lectura.

@@ -3,14 +3,17 @@
 namespace App\Actions\Companion;
 
 use App\Data\Companion\FinishCompanionAskData;
+use App\Enums\AgentPermissionStatus;
 use App\Enums\AiMessageStatus;
 use App\Enums\CompanionJobStatus;
 use App\Enums\CompanionJobType;
 use App\Exceptions\Companion\AskMessageAlreadyFinishedException;
 use App\Models\AiMessage;
+use App\Models\AiMessagePermission;
 use App\Models\CompanionDevice;
 use App\Models\CompanionJob;
 use App\Support\AiReplyFormatter;
+use App\Support\AskToolsUsedSanitizer;
 use Illuminate\Support\Facades\DB;
 
 class FinishCompanionAskAction
@@ -26,43 +29,60 @@ class FinishCompanionAskAction
         return DB::transaction(function () use ($device, $messageId, $input): AiMessage {
             $message = $this->findDeviceAskMessage->findForUpdate($device, $messageId);
 
+            if ($message->status->isCancelled()) {
+                if ($input->status !== AiMessageStatus::Cancelled) {
+                    throw AskMessageAlreadyFinishedException::make();
+                }
+
+                $this->finalizeAskJobs($device, $message, AiMessageStatus::Cancelled, 'Cancelled by user.');
+
+                return $message->refresh();
+            }
+
             if (! $message->status->isPending()) {
                 throw AskMessageAlreadyFinishedException::make();
             }
 
-            $sanitizedFiles = $input->filesRead !== null
-                ? AiMessage::sanitizeReadFiles($input->filesRead)
-                : [];
-            $storedFiles = $sanitizedFiles !== [] ? $sanitizedFiles : null;
+            $sanitizedTools = AskToolsUsedSanitizer::sanitize(
+                $input->filesRead ?? [],
+                $input->toolsUsed,
+            );
+            $storedFiles = $sanitizedTools['files_read'] !== [] ? $sanitizedTools['files_read'] : null;
+            $storedToolsUsed = $sanitizedTools['tools_used'];
             $sanitizedContent = AiReplyFormatter::stripLocalFileLinks($message->content);
 
-            if ($input->status === AiMessageStatus::Completed) {
-                $message->update([
-                    'content' => $sanitizedContent,
-                    'model' => $input->modelUsed ?? AiMessage::ANTIGRAVITY_MODEL_LABEL,
-                    'files_read' => $storedFiles,
-                    'usage' => $input->usage,
-                    'pickup_ms' => $input->pickupMs,
-                    'setup_ms' => $input->setupMs,
-                    'answer_ms' => $input->answerMs,
-                    'status' => AiMessageStatus::Completed,
-                    'error' => null,
-                ]);
-            } else {
-                $reason = $input->failureReason ?? self::DEFAULT_FAILURE_REASON;
+            $attributes = [
+                'content' => $sanitizedContent,
+                'files_read' => $storedFiles,
+                'tools_used' => $storedToolsUsed,
+                'usage' => $input->usage,
+                'pickup_ms' => $input->pickupMs,
+                'setup_ms' => $input->setupMs,
+                'answer_ms' => $input->answerMs,
+            ];
 
-                $message->update([
-                    'content' => $sanitizedContent,
-                    'model' => $input->modelUsed ?? $message->model,
-                    'files_read' => $storedFiles,
-                    'usage' => $input->usage,
-                    'pickup_ms' => $input->pickupMs,
-                    'setup_ms' => $input->setupMs,
-                    'answer_ms' => $input->answerMs,
-                    'status' => AiMessageStatus::Failed,
-                    'error' => $reason,
-                ]);
+            if ($input->status === AiMessageStatus::Completed) {
+                $attributes['model'] = $input->modelUsed ?? AiMessage::ANTIGRAVITY_MODEL_LABEL;
+                $attributes['status'] = AiMessageStatus::Completed;
+                $attributes['error'] = null;
+            } elseif ($input->status === AiMessageStatus::Cancelled) {
+                $attributes['model'] = $input->modelUsed ?? $message->model;
+                $attributes['status'] = AiMessageStatus::Cancelled;
+                $attributes['error'] = null;
+            } else {
+                $attributes['model'] = $input->modelUsed ?? $message->model;
+                $attributes['status'] = AiMessageStatus::Failed;
+                $attributes['error'] = $input->failureReason ?? self::DEFAULT_FAILURE_REASON;
             }
+
+            $message->update($attributes);
+
+            AiMessagePermission::query()
+                ->where('ai_message_id', $message->id)
+                ->where('status', AgentPermissionStatus::Pending)
+                ->update([
+                    'status' => AgentPermissionStatus::Expired,
+                ]);
 
             $message->conversation->touch();
 
