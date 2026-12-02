@@ -18,7 +18,7 @@ class AppendCompanionAskChunksAction
 
     /**
      * @param  list<array{sequence: int, text: string}>  $chunks
-     * @return array{appended: int, last_sequence: int, message_status: string}
+     * @return array{appended: int, last_sequence: int, message_status: string, cancel_requested: bool}
      */
     public function __invoke(CompanionDevice $device, int $messageId, array $chunks): array
     {
@@ -34,6 +34,15 @@ class AppendCompanionAskChunksAction
 
         return DB::transaction(function () use ($device, $messageId, $chunks): array {
             $message = $this->findDeviceAskMessage->findForUpdate($device, $messageId);
+
+            if ($message->status->isCancelled()) {
+                return [
+                    'appended' => 0,
+                    'last_sequence' => (int) $message->last_chunk_sequence,
+                    'message_status' => $message->status->value,
+                    'cancel_requested' => true,
+                ];
+            }
 
             if (! $message->status->isPending()) {
                 throw AskMessageAlreadyFinishedException::make();
@@ -68,6 +77,7 @@ class AppendCompanionAskChunksAction
                 'appended' => count($chunks),
                 'last_sequence' => $lastSequence,
                 'message_status' => $message->status->value,
+                'cancel_requested' => false,
             ];
         });
     }

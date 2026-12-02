@@ -19,6 +19,8 @@ class AppendCompanionAskChunksController extends Controller
         $device = AuthenticateCompanionDevice::deviceFrom($request);
         $result = $appendChunks($device, $message, $request->chunksPayload());
 
-        return response()->json($result, Response::HTTP_CREATED);
+        $statusCode = $result['cancel_requested'] ? Response::HTTP_OK : Response::HTTP_CREATED;
+
+        return response()->json($result, $statusCode);
     }
 }
