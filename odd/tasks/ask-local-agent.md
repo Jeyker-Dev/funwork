@@ -24,8 +24,8 @@ Branch: `feat/ask-local-agent` (funwork) and `feat/ask-agent` (keystone-companio
 
 | ID | Specs | Route | Risk | Status | Commit |
 |----|-------|-------|------|--------|--------|
-| T1 | S1, S2, S3, S5 (server), S6, S7, S8 | Antigravity, funwork, after Stitch | item 2 (device-scoped endpoint, job authority), item 1 (migration) | done | |
-| T2 | S3 (client), S4, S5, S6 | Antigravity, keystone-companion | item 2 (process launch, permission auto-deny) | pending | |
+| T1 | S1, S2, S3, S5 (server), S6, S7, S8 | Antigravity, funwork, after Stitch | item 2 (device-scoped endpoint, job authority), item 1 (migration) | done | `c0a7292` |
+| T2 | S3 (client), S4, S5, S6 | Antigravity, keystone-companion | item 2 (process launch, permission auto-deny) | done | keystone-companion `93cdd52` |
 
 ## Log
 
@@ -33,3 +33,4 @@ Branch: `feat/ask-local-agent` (funwork) and `feat/ask-agent` (keystone-companio
 - **L2 (2026-12-01, user decision):** the agent may read the linked repo (read-only, plan mode, nothing executed) instead of only Keystone context.
 - **L3 (2026-12-01, evidence):** plan-mode probe above; Stitch mockup reviewed.
 - **L4 (2026-12-01, evidence):** T1 implemented on `feat/ask-local-agent`. Full `php artisan test --compact` passed (1193 passed, 2 skipped Fortify-disabled auth tests, 5782 assertions; 15 new T1 tests with 259 assertions), `vendor/bin/pint --dirty --format agent` passed, `pnpm run build` succeeded, and browser verification at 1440x900, 768x1024, and 390x844 in light and dark mode passed with 0 console/network errors and no horizontal overflow.
+- **L5 (2026-12-02, T2 review):** keystone-companion `93cdd52` on `feat/ask-agent`: shared ACP launcher/lifecycle/batching extracted and reused by agent runs, `ActiveAgentAsk` in `plan` mode with every permission answered by a `reject*` option (or `cancelled` when none exists, never `allow`), 300 s timeout. 65 Pest tests pass on a clean clone; Pint passes. Local E2E against Sail: the agent read `notes.txt` in a linked scratch repo and answered `7492-ALPINE` with "Read 1 file: notes.txt"; the repo stayed clean; the test device was revoked. MySQL migrate/rollback of the T1 migration verified; full funwork suite 1193 passed, 2 skipped.
