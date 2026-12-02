@@ -18,7 +18,7 @@ class ListCompanionJobsController extends Controller
             ->pendingUnexpiredForDevice($device)
             ->orderBy('id')
             ->limit(CompanionJob::MAX_PENDING_LISTED)
-            ->get(['id', 'type', 'payload', 'status', 'expires_at'])
+            ->get(['id', 'type', 'payload', 'status', 'expires_at', 'created_at'])
             ->map(static fn (CompanionJob $job): array => $job->toCompanionArray())
             ->values()
             ->all();

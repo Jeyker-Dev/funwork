@@ -77,7 +77,7 @@ it('returns project_id, capped history, question, and project context for the ow
         'status' => AiMessageStatus::Completed,
         'content' => 'Recent assistant turn',
     ]);
-    AiMessage::factory()->failed('Ignored failed turn')->create([
+    $failedAssistant = AiMessage::factory()->failed('Ignored failed turn')->create([
         'ai_conversation_id' => $conversation->id,
     ]);
 
@@ -99,8 +99,19 @@ it('returns project_id, capped history, question, and project context for the ow
                     ['role' => 'assistant', 'content' => 'Recent assistant turn'],
                 ],
                 'question' => 'What is next?',
+                'previous_assistant_message_id' => $failedAssistant->id,
             ],
         ]);
+});
+
+it('reports no previous assistant message for the first question of a conversation', function () {
+    $user = User::factory()->create();
+    [$device, $plainToken, , $assistantMessage] = createPairedAskFor($user);
+
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->getJson(route('companion.asks.show', ['message' => $assistantMessage->id]))
+        ->assertSuccessful()
+        ->assertJsonPath('ask.previous_assistant_message_id', null);
 });
 
 it('enforces auth and strict device scoping on all ask companion endpoints', function () {

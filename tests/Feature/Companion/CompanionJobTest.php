@@ -268,6 +268,7 @@ it('lists pending unexpired jobs for the owning device in bounded queries withou
 
     expect($listResponse->json('jobs'))->toHaveCount(2)
         ->and(array_column($listResponse->json('jobs'), 'id'))->toBe([$pendingOne->id, $pendingTwo->id])
+        ->and($listResponse->json('jobs.0.created_at'))->toBe($pendingOne->created_at->toIso8601String())
         ->and($deviceA->fresh()->last_seen_at->equalTo($initialSeenAt))->toBeTrue()
         ->and(count($listQueries))->toBeLessThanOrEqual(3);
 

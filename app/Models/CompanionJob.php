@@ -151,6 +151,7 @@ class CompanionJob extends Model
             'payload' => $this->payload,
             'status' => $this->status->value,
             'expires_at' => $this->expires_at->toIso8601String(),
+            'created_at' => $this->created_at?->toIso8601String(),
         ];
     }
 }

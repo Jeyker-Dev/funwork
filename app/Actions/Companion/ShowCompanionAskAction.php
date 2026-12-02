@@ -25,6 +25,7 @@ class ShowCompanionAskAction
      *     project_context: string,
      *     history: list<array{role: string, content: string}>,
      *     question: string,
+     *     previous_assistant_message_id: int|null,
      * }
      */
     public function __invoke(CompanionDevice $device, int $messageId): array
@@ -41,6 +42,12 @@ class ShowCompanionAskAction
         if (! $currentUserMessage instanceof AiMessage) {
             throw AskMessageNotFoundException::make();
         }
+
+        $previousAssistantMessageId = $conversation->messages()
+            ->where('role', AiMessageRole::Assistant->value)
+            ->where('id', '<', $currentUserMessage->id)
+            ->reorder('id', 'desc')
+            ->value('id');
 
         ['context' => $projectContext] = $this->buildMessages->projectContext($conversation);
         $history = array_map(
@@ -59,6 +66,7 @@ class ShowCompanionAskAction
             'project_context' => $projectContext,
             'history' => $history,
             'question' => $currentUserMessage->content,
+            'previous_assistant_message_id' => $previousAssistantMessageId,
         ];
     }
 }
