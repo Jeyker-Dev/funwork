@@ -28,7 +28,7 @@ Branches: `feat/ask-agent-models` (funwork) and `feat/agent-models` (keystone-co
 | ID | Specs | Route | Risk | Status | Commit |
 |----|-------|-------|------|--------|--------|
 | T1 | S1 (server), S2, S3 (server), S4 (server), S7 (server) | Antigravity, funwork, after Stitch | item 3 (heartbeat contract change), item 2 (job payload validation) | done | |
-| T2 | S1 (client), S3 (client), S4 (client), S5, S6, S7 (client) | Antigravity, keystone-companion | item 4 (warm process lifecycle), item 2 (process launch) | pending | |
+| T2 | S1 (client), S3 (client), S4 (client), S5, S6, S7 (client) | Antigravity, keystone-companion | item 4 (warm process lifecycle), item 2 (process launch) | done | keystone-companion `0f5fc92` |
 
 ## Log
 
@@ -36,3 +36,4 @@ Branches: `feat/ask-agent-models` (funwork) and `feat/agent-models` (keystone-co
 - **L2 (2026-12-02, user):** "Sí, F3.1"
 - **L3 (2026-12-02, evidence):** probe above; Gemini CLI dropped, Claude Code moved to #107.
 - **L4 (2026-12-02, T1):** Server-side model catalog & effort selector, heartbeat `models`/`current_model_id` (0.4.0 back-compat), `model_id` job payload + `model_used` finish/header, lightweight `GET /api/companion/jobs` 3s poll + per-device rate-limit budget, and owner-only collapsed timing details. Verified with Pest (including MySQL Sail migration) and browser 1440/768/390 light/dark.
+- **L5 (2026-12-02, T2 review):** server payload gained `previous_assistant_message_id` and job `created_at` (`7c6d55a`, requested by the T2 writer). keystone-companion `0f5fc92`: model discovery, 3 s jobs poll, `session/set_model`, warm Ask session per conversation, compact first prompt, timings. 84 Pest tests pass on a clean clone. Local E2E with `gemini-4-neon-low`: fresh question pickup 2626 ms, setup 3308 ms, answer 12926 ms (~19 s); warm follow-up pickup 1282 ms, setup 0 ms, answer 5415 ms (~6.7 s). Production before F3.1: about 1 minute.
