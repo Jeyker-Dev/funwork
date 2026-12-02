@@ -1,12 +1,16 @@
 <?php
 
+use App\Actions\AiConversations\CancelAiReplyAction;
 use App\Actions\AiConversations\DeleteAiConversationAction;
+use App\Actions\AiConversations\EditAiMessageAction;
+use App\Actions\AiConversations\RegenerateAiReplyAction;
 use App\Actions\AiConversations\RenameAiConversationAction;
 use App\Actions\AiConversations\RetryAiReplyAction;
 use App\Actions\AiConversations\SelectAiConversationModelAction;
 use App\Actions\AiConversations\SendAiMessageAction;
 use App\Actions\AiConversations\StartAiConversationAction;
 use App\Actions\AiConversations\SwitchAiConversationSourceAction;
+use App\Actions\Companion\DecideAskPermissionAction;
 use App\Actions\Companion\EnsureDeviceReadyForProjectAction;
 use App\Enums\AiMessageRole;
 use App\Enums\CompanionAgentCli;
@@ -15,6 +19,7 @@ use App\Exceptions\Companion\InvalidAgentModelException;
 use App\Models\AiConnection;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
+use App\Models\AiMessagePermission;
 use App\Models\CompanionDevice;
 use App\Models\Project;
 use App\Support\AgentModelCatalog;
@@ -50,7 +55,12 @@ class extends Component
     #[Locked]
     public ?int $deletingConversationId = null;
 
+    #[Locked]
+    public ?int $editingMessageId = null;
+
     public string $draft = '';
+
+    public string $editingDraft = '';
 
     public string $renameTitle = '';
 
@@ -336,7 +346,7 @@ class extends Component
         }
 
         return $conversation->messages()
-            ->with('companionDevice:id,name,agent_models')
+            ->with(['companionDevice:id,name,agent_models', 'permissions'])
             ->get([
                 'id',
                 'ai_conversation_id',
@@ -346,6 +356,7 @@ class extends Component
                 'model',
                 'device_label',
                 'files_read',
+                'tools_used',
                 'pickup_ms',
                 'setup_ms',
                 'answer_ms',
@@ -361,6 +372,28 @@ class extends Component
         return $this->messages->contains(
             fn (AiMessage $message): bool => $message->role === AiMessageRole::Assistant && $message->status->isPending()
         );
+    }
+
+    #[Computed]
+    public function latestAssistantMessageId(): ?int
+    {
+        /** @var AiMessage|null $latestAssistant */
+        $latestAssistant = $this->messages
+            ->where('role', AiMessageRole::Assistant)
+            ->last();
+
+        return $latestAssistant instanceof AiMessage ? $latestAssistant->id : null;
+    }
+
+    #[Computed]
+    public function latestUserMessageId(): ?int
+    {
+        /** @var AiMessage|null $latestUser */
+        $latestUser = $this->messages
+            ->where('role', AiMessageRole::User)
+            ->last();
+
+        return $latestUser instanceof AiMessage ? $latestUser->id : null;
     }
 
     #[Computed]
@@ -395,6 +428,8 @@ class extends Component
         $this->conversationId = $conversation->id;
         $this->renamingConversationId = null;
         $this->renameTitle = '';
+        $this->editingMessageId = null;
+        $this->editingDraft = '';
         $this->resetErrorBag();
         $this->clearComputedCaches();
         $this->syncSelectedSource();
@@ -410,6 +445,8 @@ class extends Component
         $this->conversationId = null;
         $this->renamingConversationId = null;
         $this->renameTitle = '';
+        $this->editingMessageId = null;
+        $this->editingDraft = '';
         $this->resetErrorBag();
         $this->clearComputedCaches();
         $this->syncSelectedSource();
@@ -591,6 +628,8 @@ class extends Component
 
             $sendMessage($conversation, Auth::user(), $content);
             $this->draft = '';
+            $this->editingMessageId = null;
+            $this->editingDraft = '';
             $this->clearComputedCaches();
             $this->syncSelectedSource();
 
@@ -607,17 +646,15 @@ class extends Component
         $this->resetErrorBag('draft');
         $this->staleModelNotice = null;
 
-        $message = AiMessage::query()->with('conversation.companionDevice')->findOrFail($messageId);
-
-        if ($message->conversation->project_id !== $this->projectId) {
-            abort(404);
-        }
+        $message = $this->findAssistantMessageInProjectOrFail($messageId);
 
         $previousModelId = $message->conversation->agent_model_id;
         $deviceName = $message->conversation->companionDevice?->name;
 
         try {
             $retryReply($message, Auth::user());
+            $this->editingMessageId = null;
+            $this->editingDraft = '';
             $this->clearComputedCaches();
             $this->syncSelectedSource();
 
@@ -626,6 +663,129 @@ class extends Component
             }
         } catch (BusinessRuleException $exception) {
             $this->addError('draft', $exception->getMessage());
+        }
+    }
+
+    public function regenerateReply(int $messageId, RegenerateAiReplyAction $regenerateReply): void
+    {
+        $this->resetErrorBag('draft');
+        $this->staleModelNotice = null;
+
+        $message = $this->findAssistantMessageInProjectOrFail($messageId);
+
+        $previousModelId = $message->conversation->agent_model_id;
+        $deviceName = $message->conversation->companionDevice?->name;
+
+        try {
+            $regenerateReply($message, Auth::user());
+            $this->editingMessageId = null;
+            $this->editingDraft = '';
+            $this->clearComputedCaches();
+            $this->syncSelectedSource();
+
+            if ($previousModelId !== null && $this->selectedModelId === null) {
+                $this->staleModelNotice = $this->staleModelFallbackMessage($deviceName);
+            }
+        } catch (BusinessRuleException $exception) {
+            $this->addError('draft', $exception->getMessage());
+        }
+    }
+
+    public function cancelReply(CancelAiReplyAction $cancelReply): void
+    {
+        $this->resetErrorBag('draft');
+
+        if ($this->conversationId === null) {
+            return;
+        }
+
+        $conversation = $this->findConversationForProjectOrFail($this->conversationId);
+        $pending = $conversation->messages()
+            ->where('role', AiMessageRole::Assistant->value)
+            ->where('status', \App\Enums\AiMessageStatus::Pending->value)
+            ->reorder('id', 'desc')
+            ->first();
+
+        if (! $pending instanceof AiMessage) {
+            return;
+        }
+
+        try {
+            $cancelReply($pending, Auth::user());
+            $this->clearComputedCaches();
+        } catch (BusinessRuleException $exception) {
+            $this->addError('draft', $exception->getMessage());
+        }
+    }
+
+    public function approvePermission(int $permissionId, DecideAskPermissionAction $decidePermission): void
+    {
+        $this->decideAskPermission($permissionId, true, $decidePermission);
+    }
+
+    public function denyPermission(int $permissionId, DecideAskPermissionAction $decidePermission): void
+    {
+        $this->decideAskPermission($permissionId, false, $decidePermission);
+    }
+
+    public function startEditMessage(int $messageId): void
+    {
+        $this->resetErrorBag('editingDraft');
+
+        if ($this->hasPendingReply || $this->conversationId === null || $messageId !== $this->latestUserMessageId) {
+            return;
+        }
+
+        $conversation = $this->findConversationForProjectOrFail($this->conversationId);
+        $this->authorize('send', $conversation);
+
+        $message = $conversation->messages()
+            ->where('role', AiMessageRole::User->value)
+            ->whereKey($messageId)
+            ->firstOrFail();
+
+        $this->editingMessageId = $message->id;
+        $this->editingDraft = $message->content;
+    }
+
+    public function cancelEditMessage(): void
+    {
+        $this->editingMessageId = null;
+        $this->editingDraft = '';
+        $this->resetErrorBag('editingDraft');
+    }
+
+    public function saveEditedMessage(EditAiMessageAction $editMessage): void
+    {
+        $this->resetErrorBag(['editingDraft', 'draft']);
+        $this->staleModelNotice = null;
+
+        if ($this->editingMessageId === null || $this->conversationId === null) {
+            return;
+        }
+
+        $conversation = $this->findConversationForProjectOrFail($this->conversationId);
+        $message = $conversation->messages()
+            ->with('conversation.companionDevice')
+            ->where('role', AiMessageRole::User->value)
+            ->whereKey($this->editingMessageId)
+            ->firstOrFail();
+
+        $previousModelId = $conversation->agent_model_id;
+        $deviceName = $conversation->companionDevice?->name;
+
+        try {
+            $editMessage($message, Auth::user(), $this->editingDraft);
+            $this->editingMessageId = null;
+            $this->editingDraft = '';
+            $this->clearComputedCaches();
+            $this->syncSelectedSource();
+
+            if ($previousModelId !== null && $this->selectedModelId === null) {
+                $this->staleModelNotice = $this->staleModelFallbackMessage($deviceName);
+            }
+        } catch (BusinessRuleException $exception) {
+            $this->addError('editingDraft', $exception->getMessage());
         }
     }
 
@@ -710,6 +870,62 @@ class extends Component
         return $conversation;
     }
 
+    private function findAssistantMessageInProjectOrFail(int $messageId): AiMessage
+    {
+        $message = AiMessage::query()
+            ->with('conversation.companionDevice')
+            ->where('role', AiMessageRole::Assistant->value)
+            ->findOrFail($messageId);
+
+        if ($message->conversation->project_id !== $this->projectId) {
+            abort(404);
+        }
+
+        return $message;
+    }
+
+    private function decideAskPermission(
+        int $permissionId,
+        bool $approve,
+        DecideAskPermissionAction $decidePermission,
+    ): void {
+        $this->resetErrorBag('permission');
+
+        if ($this->conversationId === null) {
+            return;
+        }
+
+        $permission = AiMessagePermission::query()
+            ->with('aiMessage.conversation')
+            ->findOrFail($permissionId);
+
+        if (
+            $permission->aiMessage->ai_conversation_id !== $this->conversationId
+            || $permission->aiMessage->conversation->project_id !== $this->projectId
+        ) {
+            abort(404);
+        }
+
+        $optionId = $approve ? $permission->allowOptionId() : $permission->rejectOptionId();
+
+        if ($optionId === null) {
+            $this->addError('permission', $approve
+                ? __('No allow option is available for this permission request.')
+                : __('No deny option is available for this permission request.'));
+
+            return;
+        }
+
+        try {
+            $decidePermission(Auth::user(), $permission, $optionId);
+            $this->clearComputedCaches();
+        } catch (BusinessRuleException $exception) {
+            $this->addError('permission', $exception->getMessage());
+            Flux::toast($exception->getMessage(), variant: 'danger');
+            $this->clearComputedCaches();
+        }
+    }
+
     private function clearComputedCaches(): void
     {
         unset(
@@ -717,6 +933,8 @@ class extends Component
             $this->activeConversation,
             $this->messages,
             $this->hasPendingReply,
+            $this->latestAssistantMessageId,
+            $this->latestUserMessageId,
             $this->latestFailedAssistantMessageId,
             $this->availableConnections,
             $this->allOwnDevices,
@@ -902,8 +1120,63 @@ class extends Component
                     @else
                         @foreach ($this->messages as $message)
                             @if ($message->role === \App\Enums\AiMessageRole::User)
-                                <div wire:key="ai-message-{{ $message->id }}" class="flex justify-end min-w-0">
-                                    <div class="max-w-[88%] sm:max-w-[78%] rounded-2xl rounded-br-sm bg-brand-tint/75 dark:bg-surface-high px-4 py-3 text-sm text-ink whitespace-pre-wrap break-words">{{ $message->content }}</div>
+                                <div wire:key="ai-message-{{ $message->id }}" class="flex flex-col items-end gap-1.5 min-w-0">
+                                    @if ($this->editingMessageId === $message->id)
+                                        <form
+                                            wire:submit="saveEditedMessage"
+                                            class="w-full max-w-[92%] sm:max-w-[82%] rounded-2xl border border-brand-strong bg-surface-card p-3 space-y-2.5 shadow-ambient"
+                                        >
+                                            <label for="edit-question-{{ $message->id }}" class="sr-only">
+                                                {{ __('Edit question') }}
+                                            </label>
+                                            <textarea
+                                                id="edit-question-{{ $message->id }}"
+                                                wire:model="editingDraft"
+                                                rows="3"
+                                                @keydown.enter="if (! $event.shiftKey && ! $event.isComposing) { $event.preventDefault(); $wire.saveEditedMessage(); }"
+                                                @keydown.escape="$wire.cancelEditMessage()"
+                                                class="w-full resize-y bg-transparent text-sm text-ink placeholder:text-ink-subtle outline-none"
+                                            ></textarea>
+
+                                            <flux:error name="editingDraft" />
+
+                                            <div class="flex flex-wrap items-center justify-end gap-2">
+                                                <flux:button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    wire:click="cancelEditMessage"
+                                                    class="max-md:min-h-11"
+                                                >
+                                                    {{ __('Cancel') }}
+                                                </flux:button>
+
+                                                <flux:button
+                                                    type="submit"
+                                                    size="sm"
+                                                    variant="primary"
+                                                    data-test="save-edit-message-{{ $message->id }}"
+                                                    class="max-md:min-h-11"
+                                                >
+                                                    {{ __('Save & resend') }}
+                                                </flux:button>
+                                            </div>
+                                        </form>
+                                    @else
+                                        <div class="max-w-[88%] sm:max-w-[78%] rounded-2xl rounded-br-sm bg-brand-tint/75 dark:bg-surface-high px-4 py-3 text-sm text-ink whitespace-pre-wrap break-words">{{ $message->content }}</div>
+
+                                        @if ($message->id === $this->latestUserMessageId && ! $this->hasPendingReply)
+                                            <button
+                                                type="button"
+                                                wire:click="startEditMessage({{ $message->id }})"
+                                                data-test="edit-user-message-{{ $message->id }}"
+                                                class="inline-flex items-center gap-1 px-2 py-1 min-h-7 max-md:min-h-11 rounded-lg text-xs font-medium text-ink-muted hover:text-ink hover:bg-surface-low transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                                            >
+                                                <flux:icon.pencil variant="micro" class="size-3.5" aria-hidden="true" />
+                                                <span>{{ __('Edit') }}</span>
+                                            </button>
+                                        @endif
+                                    @endif
                                 </div>
                             @else
                                 <div wire:key="ai-message-{{ $message->id }}" class="flex items-start gap-3 min-w-0">
@@ -922,6 +1195,8 @@ class extends Component
                                                     <span class="size-1.5 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none shrink-0" aria-hidden="true"></span>
                                                 @elseif ($message->status->isCompleted())
                                                     <span class="size-1.5 rounded-full bg-emerald-500 shrink-0" aria-hidden="true"></span>
+                                                @elseif ($message->status->isCancelled())
+                                                    <span class="size-1.5 rounded-full bg-ink-subtle shrink-0" aria-hidden="true"></span>
                                                 @else
                                                     <span class="size-1.5 rounded-full bg-danger shrink-0" aria-hidden="true"></span>
                                                 @endif
@@ -934,6 +1209,45 @@ class extends Component
                                                     {{ \App\Support\AiReplyFormatter::toHtml($message->content) }}
                                                 </div>
                                             @endif
+
+                                            <flux:error name="permission" />
+
+                                            @php
+                                                $resolvedAskPermissions = $message->permissions->reject(
+                                                    fn ($permission): bool => $permission->isPending() && ! $permission->isExpired()
+                                                );
+                                                $pendingAskPermissions = $message->permissions->filter(
+                                                    fn ($permission): bool => $permission->isPending() && ! $permission->isExpired()
+                                                );
+                                                $permissionDeviceName = filled($message->device_label) ? $message->device_label : __('your computer');
+                                            @endphp
+
+                                            @foreach ($resolvedAskPermissions as $resolvedPermission)
+                                                @php
+                                                    $effectiveStatus = $resolvedPermission->isPending() && $resolvedPermission->isExpired()
+                                                        ? \App\Enums\AgentPermissionStatus::Expired
+                                                        : $resolvedPermission->status;
+                                                @endphp
+                                                <div
+                                                    wire:key="ask-resolved-permission-{{ $resolvedPermission->id }}"
+                                                    class="rounded-xl border border-ghost bg-surface-low/60 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs min-w-0"
+                                                >
+                                                    <code class="font-mono text-ink-muted break-all">{{ $resolvedPermission->title }}</code>
+                                                    <span class="px-2 py-0.5 rounded-full border text-[11px] font-semibold shrink-0 {{ $effectiveStatus->badgeClasses() }}">
+                                                        {{ __($effectiveStatus->label()) }}
+                                                    </span>
+                                                </div>
+                                            @endforeach
+
+                                            @foreach ($pendingAskPermissions as $pendingPermission)
+                                                <div wire:key="ask-pending-permission-{{ $pendingPermission->id }}">
+                                                    @include('components.projects.ask.permission-card', [
+                                                        'permission' => $pendingPermission,
+                                                        'deviceName' => $permissionDeviceName,
+                                                        'isOwner' => $this->isProjectOwner,
+                                                    ])
+                                                </div>
+                                            @endforeach
 
                                             <div role="status" class="inline-flex items-center gap-2.5 py-2 text-sm text-ink-muted">
                                                 <span class="inline-flex items-center gap-1" aria-hidden="true">
@@ -964,36 +1278,28 @@ class extends Component
                                                     </x-slot>
                                                 @endif
                                             </flux:callout>
-                                        @else
-                                            <div class="markdown-content text-sm min-w-0 max-w-full overflow-hidden">
-                                                {{ \App\Support\AiReplyFormatter::toHtml($message->content) }}
-                                            </div>
 
-                                            @php $filesRead = is_array($message->files_read) ? $message->files_read : []; @endphp
-                                            @if ($filesRead !== [])
-                                                <details class="group rounded-xl border border-ghost bg-surface-low/60 dark:bg-surface-low px-3.5 py-2 text-xs text-ink-muted">
-                                                    <summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded">
-                                                        <span class="flex items-center gap-2 min-w-0">
-                                                            <flux:icon.folder-open variant="micro" class="size-4 text-accent-content shrink-0" aria-hidden="true" />
-                                                            <span class="font-medium text-ink shrink-0">
-                                                                {{ trans_choice('Read :count file|Read :count files', count($filesRead), ['count' => count($filesRead)]) }}:
-                                                            </span>
-                                                            <span class="font-mono text-ink-muted truncate">
-                                                                {{ implode(', ', array_slice($filesRead, 0, 3)) }}@if (count($filesRead) > 3), …@endif
-                                                            </span>
-                                                        </span>
-                                                        <flux:icon.chevron-down variant="micro" class="size-4 text-ink-subtle shrink-0 transition-transform duration-150 group-open:rotate-180" aria-hidden="true" />
-                                                    </summary>
-                                                    <ul class="mt-2 pt-2 border-t border-ghost space-y-1 font-mono text-[11px] text-ink-muted wrap-anywhere">
-                                                        @foreach ($filesRead as $filePath)
-                                                            <li class="flex items-center gap-1.5">
-                                                                <span class="text-ink-subtle select-none" aria-hidden="true">·</span>
-                                                                <code>{{ $filePath }}</code>
-                                                            </li>
-                                                        @endforeach
-                                                    </ul>
-                                                </details>
+                                            @include('components.projects.ask.tools-used', ['message' => $message])
+                                        @else
+                                            @if (filled($message->content))
+                                                <div class="markdown-content text-sm min-w-0 max-w-full overflow-hidden">
+                                                    {{ \App\Support\AiReplyFormatter::toHtml($message->content) }}
+                                                </div>
                                             @endif
+
+                                            @if ($message->status->isCancelled())
+                                                <div>
+                                                    <span
+                                                        data-test="ask-message-stopped-{{ $message->id }}"
+                                                        class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-ghost bg-surface-low text-[11px] font-medium text-ink-muted"
+                                                    >
+                                                        <flux:icon.stop-circle variant="micro" class="size-3.5 text-ink-muted shrink-0" aria-hidden="true" />
+                                                        {{ __('Stopped') }}
+                                                    </span>
+                                                </div>
+                                            @endif
+
+                                            @include('components.projects.ask.tools-used', ['message' => $message])
 
                                             @if ($this->isProjectOwner && $message->hasTimings())
                                                 <details
@@ -1049,17 +1355,35 @@ class extends Component
                                                     <span class="text-xs font-mono text-ink-muted break-all">
                                                         {{ $message->model }}
                                                     </span>
+                                                @else
+                                                    <span></span>
                                                 @endif
 
-                                                <button
-                                                    type="button"
-                                                    x-on:click="copyReply()"
-                                                    class="inline-flex items-center gap-1.5 px-2.5 py-1 min-h-8 max-md:min-h-11 rounded-lg text-xs font-medium text-ink-muted hover:text-ink hover:bg-surface-low transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                                                >
-                                                    <flux:icon x-show="!copied" name="clipboard-document" variant="micro" class="size-3.5" aria-hidden="true" />
-                                                    <flux:icon x-show="copied" x-cloak name="check" variant="micro" class="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                                                    <span x-text="copied ? '{{ __('Copied') }}' : '{{ __('Copy') }}'">{{ __('Copy') }}</span>
-                                                </button>
+                                                <div class="flex items-center gap-1">
+                                                    @if (filled($message->content))
+                                                        <button
+                                                            type="button"
+                                                            x-on:click="copyReply()"
+                                                            class="inline-flex items-center gap-1.5 px-2.5 py-1 min-h-8 max-md:min-h-11 rounded-lg text-xs font-medium text-ink-muted hover:text-ink hover:bg-surface-low transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                                                        >
+                                                            <flux:icon x-show="!copied" name="clipboard-document" variant="micro" class="size-3.5" aria-hidden="true" />
+                                                            <flux:icon x-show="copied" x-cloak name="check" variant="micro" class="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                                                            <span x-text="copied ? '{{ __('Copied') }}' : '{{ __('Copy') }}'">{{ __('Copy') }}</span>
+                                                        </button>
+                                                    @endif
+
+                                                    @if ($message->id === $this->latestAssistantMessageId && ! $this->hasPendingReply)
+                                                        <button
+                                                            type="button"
+                                                            wire:click="regenerateReply({{ $message->id }})"
+                                                            data-test="regenerate-ai-reply-{{ $message->id }}"
+                                                            class="inline-flex items-center gap-1.5 px-2.5 py-1 min-h-8 max-md:min-h-11 rounded-lg text-xs font-medium text-ink-muted hover:text-ink hover:bg-surface-low transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                                                        >
+                                                            <flux:icon.arrow-path variant="micro" class="size-3.5" aria-hidden="true" />
+                                                            <span>{{ __('Regenerate') }}</span>
+                                                        </button>
+                                                    @endif
+                                                </div>
                                             </div>
                                         @endif
                                     </div>
@@ -1073,7 +1397,7 @@ class extends Component
             {{-- Composer / Missing Connection Footer --}}
             <footer class="px-4 sm:px-6 py-4 border-t border-ghost bg-surface-low/40 shrink-0 min-w-0">
                 <div class="max-w-3xl mx-auto w-full min-w-0">
-                    @if (! $this->hasAvailableSource)
+                    @if (! $this->hasAvailableSource && ! $this->hasPendingReply)
                         <flux:callout
                             variant="warning"
                             icon="key"
@@ -1147,17 +1471,30 @@ class extends Component
                                             'hasPendingReply' => $this->hasPendingReply,
                                         ])
 
-                                        <flux:button
-                                            type="submit"
-                                            size="sm"
-                                            variant="primary"
-                                            icon="paper-airplane"
-                                            :disabled="$this->hasPendingReply"
-                                            data-test="send-ask-message"
-                                            class="max-md:min-h-11 shrink-0"
-                                        >
-                                            {{ __('Send') }}
-                                        </flux:button>
+                                        @if ($this->hasPendingReply)
+                                            <flux:button
+                                                type="button"
+                                                size="sm"
+                                                variant="danger"
+                                                icon="stop"
+                                                wire:click="cancelReply"
+                                                data-test="stop-ask-message"
+                                                class="max-md:min-h-11 shrink-0"
+                                            >
+                                                {{ __('Stop') }}
+                                            </flux:button>
+                                        @else
+                                            <flux:button
+                                                type="submit"
+                                                size="sm"
+                                                variant="primary"
+                                                icon="paper-airplane"
+                                                data-test="send-ask-message"
+                                                class="max-md:min-h-11 shrink-0"
+                                            >
+                                                {{ __('Send') }}
+                                            </flux:button>
+                                        @endif
                                     </div>
                                 </div>
                             </div>
