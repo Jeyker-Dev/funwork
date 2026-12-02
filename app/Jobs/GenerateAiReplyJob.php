@@ -74,6 +74,10 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
+        if ($conversation->usesCompanionDevice()) {
+            return;
+        }
+
         $connection = $conversation->preferredAiConnection();
 
         if (! $connection instanceof AiConnection) {

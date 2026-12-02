@@ -22,6 +22,14 @@ class AiReplyFormatter
      */
     private const array SKIPPED_TAGS = ['code', 'pre', 'a', 'script', 'style'];
 
+    /**
+     * Agent messages link files with local file:// URLs that are useless in the browser; keep the link text only.
+     */
+    public static function stripLocalFileLinks(string $text): string
+    {
+        return (string) preg_replace('/\[([^\]]+)\]\(file:\/\/[^)]*\)/', '$1', $text);
+    }
+
     public static function toHtml(?string $markdown): HtmlString
     {
         $html = (string) Markdown::toHtml($markdown);

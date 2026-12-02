@@ -113,7 +113,7 @@ class AgentRunPresenter
 
         foreach ($timeline as $index => $entry) {
             if ($entry['type'] === 'message') {
-                $timeline[$index]['text'] = $this->stripLocalFileLinks($entry['text']);
+                $timeline[$index]['text'] = AiReplyFormatter::stripLocalFileLinks($entry['text']);
             }
         }
 
@@ -269,14 +269,6 @@ class AgentRunPresenter
         $position = strrpos($path, $marker);
 
         return $position === false ? $path : substr($path, $position + strlen($marker));
-    }
-
-    /**
-     * Agent messages link files with local file:// URLs that are useless in the browser; keep the link text only.
-     */
-    private function stripLocalFileLinks(string $text): string
-    {
-        return (string) preg_replace('/\[([^\]]+)\]\(file:\/\/[^)]*\)/', '$1', $text);
     }
 
     private function extractToolTitle(array $payload): ?string

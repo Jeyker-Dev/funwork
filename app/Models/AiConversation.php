@@ -16,6 +16,7 @@ use Illuminate\Support\Str;
     'user_id',
     'project_id',
     'ai_connection_id',
+    'companion_device_id',
     'title',
 ])]
 class AiConversation extends Model
@@ -40,9 +41,35 @@ class AiConversation extends Model
         return $this->belongsTo(AiConnection::class, 'ai_connection_id');
     }
 
+    public function companionDevice(): BelongsTo
+    {
+        return $this->belongsTo(CompanionDevice::class, 'companion_device_id');
+    }
+
     public function messages(): HasMany
     {
         return $this->hasMany(AiMessage::class, 'ai_conversation_id')->orderBy('id');
+    }
+
+    public function usesCompanionDevice(): bool
+    {
+        return $this->companion_device_id !== null;
+    }
+
+    public function selectAiConnection(AiConnection $connection): void
+    {
+        $this->update([
+            'ai_connection_id' => $connection->id,
+            'companion_device_id' => null,
+        ]);
+    }
+
+    public function selectCompanionDevice(CompanionDevice $device): void
+    {
+        $this->update([
+            'companion_device_id' => $device->id,
+            'ai_connection_id' => null,
+        ]);
     }
 
     public function hasPendingReply(): bool

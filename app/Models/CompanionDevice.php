@@ -67,6 +67,16 @@ class CompanionDevice extends Model
         return $this->hasMany(AgentRun::class);
     }
 
+    public function aiConversations(): HasMany
+    {
+        return $this->hasMany(AiConversation::class, 'companion_device_id');
+    }
+
+    public function askMessages(): HasMany
+    {
+        return $this->hasMany(AiMessage::class, 'companion_device_id');
+    }
+
     /**
      * @param  Builder<self>  $query
      * @return Builder<self>
