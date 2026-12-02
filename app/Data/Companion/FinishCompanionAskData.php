@@ -15,5 +15,9 @@ readonly class FinishCompanionAskData
         public ?array $usage = null,
         public ?array $filesRead = null,
         public ?string $failureReason = null,
+        public ?string $modelUsed = null,
+        public ?int $pickupMs = null,
+        public ?int $setupMs = null,
+        public ?int $answerMs = null,
     ) {}
 }

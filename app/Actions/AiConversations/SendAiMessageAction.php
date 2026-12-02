@@ -85,6 +85,12 @@ class SendAiMessageAction
                 $lockedConversation->title = $lockedConversation->generateTitleFromQuestion($trimmed);
             }
 
+            $resolvedModelId = null;
+
+            if ($usesCompanion && $device instanceof CompanionDevice) {
+                $resolvedModelId = $lockedConversation->resolveCompanionModelIdForSend($device);
+            }
+
             $lockedConversation->updated_at = now();
             $lockedConversation->save();
 
@@ -97,7 +103,7 @@ class SendAiMessageAction
                     'status' => AiMessageStatus::Pending,
                 ]);
 
-                ($this->createAskJob)($user, $lockedConversation->project, $device, $assistantMessage);
+                ($this->createAskJob)($user, $lockedConversation->project, $device, $assistantMessage, $resolvedModelId);
 
                 return [$assistantMessage, false];
             }

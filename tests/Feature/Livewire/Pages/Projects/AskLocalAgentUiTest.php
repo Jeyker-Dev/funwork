@@ -224,3 +224,159 @@ it('shows BusinessRuleException in composer when sending to a device that went o
         ->call('sendMessage')
         ->assertHasErrors(['draft']);
 });
+
+it('shows only the active device models with Default tag, effort control only for multi-effort families, and persists choice', function () {
+    Queue::fake();
+
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+
+    $deviceA = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'MacBook-Pro',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+        'agent_models' => [
+            CompanionAgentCli::Antigravity->value => [
+                'current_model_id' => 'gemini-4-neon-high',
+                'models' => [
+                    ['id' => 'gemini-4-neon-low', 'name' => 'Gemini 4 Neon (Low)'],
+                    ['id' => 'gemini-4-neon-medium', 'name' => 'Gemini 4 Neon (Medium)'],
+                    ['id' => 'gemini-4-neon-high', 'name' => 'Gemini 4 Neon (High)'],
+                    ['id' => 'claude-sonnet-4', 'name' => 'Claude Sonnet 4'],
+                ],
+            ],
+        ],
+    ]);
+
+    CompanionDevice::factory()->for($owner)->create([
+        'name' => 'Other-Desktop',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+        'agent_models' => [
+            CompanionAgentCli::Antigravity->value => [
+                'current_model_id' => 'other-device-only-model',
+                'models' => [
+                    ['id' => 'other-device-only-model', 'name' => 'Other Device Only'],
+                ],
+            ],
+        ],
+    ]);
+
+    $component = Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project])
+        ->call('selectSource', 'device:'.$deviceA->id)
+        ->assertSeeHtml('data-test="ask-model-selector"')
+        ->assertDontSeeHtml('@js(')
+        ->assertSee('Gemini 4 Neon')
+        ->assertSee('Claude Sonnet 4')
+        ->assertSee('Default')
+        ->assertDontSee('Other Device Only')
+        ->assertSeeHtml('data-test="ask-effort-selector"')
+        ->assertSee('Low')
+        ->assertSee('Medium')
+        ->assertSee('High');
+
+    // Selecting a single-option family hides the effort segmented control.
+    $component->call('selectAgentModelFamily', 'Claude Sonnet 4')
+        ->assertDontSeeHtml('data-test="ask-effort-selector"');
+
+    // Switching back to Gemini 4 Neon and picking Low persists on send.
+    $component->call('selectAgentModelFamily', 'Gemini 4 Neon')
+        ->assertSeeHtml('data-test="ask-effort-selector"')
+        ->call('selectAgentModel', 'gemini-4-neon-low')
+        ->set('draft', 'Check model selection')
+        ->call('sendMessage')
+        ->assertHasNoErrors();
+
+    $conversation = AiConversation::query()->where('user_id', $owner->id)->firstOrFail();
+    $job = CompanionJob::query()->where('companion_device_id', $deviceA->id)->firstOrFail();
+
+    expect($conversation->agent_model_id)->toBe('gemini-4-neon-low')
+        ->and($job->payload['model_id'] ?? null)->toBe('gemini-4-neon-low');
+
+    // Stale model shows fallback note on send.
+    $pending = $conversation->messages()->where('status', AiMessageStatus::Pending->value)->firstOrFail();
+    $pending->markCompleted('Done', 'gemini-4-neon-low');
+
+    $deviceA->recordHeartbeat('0.5.0', [
+        [
+            'name' => CompanionAgentCli::Antigravity->value,
+            'version' => '1.5.20',
+            'current_model_id' => 'gemini-4-neon-high',
+            'models' => [
+                ['id' => 'gemini-4-neon-high', 'name' => 'Gemini 4 Neon (High)'],
+            ],
+        ],
+    ]);
+
+    $component->call('$refresh')
+        ->assertSeeHtml('data-test="stale-model-note"')
+        ->set('draft', 'Next question after model disappeared')
+        ->call('sendMessage')
+        ->assertHasNoErrors()
+        ->assertSeeHtml('data-test="stale-model-note"');
+
+    expect($conversation->fresh()->agent_model_id)->toBeNull();
+});
+
+it('displays formatted model header label and collapsed owner-only timing details', function () {
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'MacBook-Pro',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+        'agent_models' => [
+            CompanionAgentCli::Antigravity->value => [
+                'current_model_id' => 'gemini-4-neon-high',
+                'models' => [
+                    ['id' => 'gemini-4-neon-low', 'name' => 'Gemini 4 Neon (Low)'],
+                    ['id' => 'gemini-4-neon-high', 'name' => 'Gemini 4 Neon (High)'],
+                ],
+            ],
+        ],
+    ]);
+
+    $conversation = AiConversation::factory()->create([
+        'user_id' => $owner->id,
+        'project_id' => $project->id,
+        'companion_device_id' => $device->id,
+    ]);
+
+    AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::User,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'How fast?',
+    ]);
+
+    AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'companion_device_id' => $device->id,
+        'role' => AiMessageRole::Assistant,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'Fast enough.',
+        'model' => 'gemini-4-neon-low',
+        'device_label' => 'MacBook-Pro',
+        'pickup_ms' => 1200,
+        'setup_ms' => 2800,
+        'answer_ms' => 15400,
+    ]);
+
+    $component = Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
+        ->assertSee('Antigravity · Gemini 4 Neon (Low) on MacBook-Pro')
+        ->assertSeeHtml('<details')
+        ->assertSeeHtml('data-test="ask-message-timings"')
+        ->assertDontSeeHtml('data-test="ask-message-timings" open')
+        ->assertSee('Pickup')
+        ->assertSee('1.20 s')
+        ->assertSee('Setup')
+        ->assertSee('2.80 s')
+        ->assertSee('Answer')
+        ->assertSee('15.40 s');
+});

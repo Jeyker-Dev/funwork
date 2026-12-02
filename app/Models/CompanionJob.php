@@ -29,6 +29,14 @@ class CompanionJob extends Model
 
     public const int PENDING_TTL_SECONDS = 120;
 
+    public const int POLL_INTERVAL_SECONDS = 3;
+
+    public const int MAX_PENDING_LISTED = 20;
+
+    public const string RATE_LIMITER_NAME = 'companion-jobs';
+
+    public const int MAX_POLL_ATTEMPTS_PER_MINUTE = 60;
+
     public const int MAX_RESULT_BYTES = 8192;
 
     public const int MAX_FAILURE_REASON_LENGTH = 500;
@@ -143,6 +151,7 @@ class CompanionJob extends Model
             'payload' => $this->payload,
             'status' => $this->status->value,
             'expires_at' => $this->expires_at->toIso8601String(),
+            'created_at' => $this->created_at?->toIso8601String(),
         ];
     }
 }

@@ -20,6 +20,7 @@ use Illuminate\Support\Str;
     'platform',
     'companion_version',
     'agents',
+    'agent_models',
     'linked_project_ids',
     'token_hash',
     'last_seen_at',
@@ -46,6 +47,7 @@ class CompanionDevice extends Model
     {
         return [
             'agents' => 'array',
+            'agent_models' => 'array',
             'linked_project_ids' => 'array',
             'last_seen_at' => 'datetime',
             'revoked_at' => 'datetime',
@@ -159,6 +161,57 @@ class CompanionDevice extends Model
     }
 
     /**
+     * @return list<array{id: string, name: string}>
+     */
+    public function agentModels(CompanionAgentCli $cli): array
+    {
+        $entry = ($this->agent_models ?? [])[$cli->value] ?? null;
+
+        if (! is_array($entry) || ! is_array($entry['models'] ?? null)) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            $entry['models'],
+            static fn (mixed $model): bool => is_array($model)
+                && is_string($model['id'] ?? null)
+                && is_string($model['name'] ?? null),
+        ));
+    }
+
+    public function defaultAgentModelId(CompanionAgentCli $cli): ?string
+    {
+        $entry = ($this->agent_models ?? [])[$cli->value] ?? null;
+
+        if (! is_array($entry) || ! is_string($entry['current_model_id'] ?? null)) {
+            return null;
+        }
+
+        $currentId = trim($entry['current_model_id']);
+
+        return $currentId !== '' ? $currentId : null;
+    }
+
+    /**
+     * @return array{id: string, name: string}|null
+     */
+    public function findAgentModel(CompanionAgentCli $cli, string $modelId): ?array
+    {
+        foreach ($this->agentModels($cli) as $model) {
+            if ($model['id'] === $modelId) {
+                return $model;
+            }
+        }
+
+        return null;
+    }
+
+    public function hasAgentModel(CompanionAgentCli $cli, string $modelId): bool
+    {
+        return $this->findAgentModel($cli, $modelId) !== null;
+    }
+
+    /**
      * @return Collection<int, self>
      */
     public static function readyForProjectAndAgent(User $user, Project $project, CompanionAgentCli $cli): Collection
@@ -168,22 +221,74 @@ class CompanionDevice extends Model
             ->online()
             ->latest('last_seen_at')
             ->latest('id')
-            ->get(['id', 'user_id', 'name', 'platform', 'companion_version', 'agents', 'linked_project_ids', 'last_seen_at', 'revoked_at'])
+            ->get(['id', 'user_id', 'name', 'platform', 'companion_version', 'agents', 'agent_models', 'linked_project_ids', 'last_seen_at', 'revoked_at'])
             ->filter(static fn (self $device): bool => $device->hasLinkedProject($project) && $device->hasDetectedAgent($cli))
             ->values();
     }
 
     /**
-     * @param  list<array{name: string, version: string}>  $agents
+     * @param  list<array{
+     *     name: string,
+     *     version: string,
+     *     models?: list<array{id: string, name: string}>|null,
+     *     has_models?: bool,
+     *     current_model_id?: ?string,
+     *     has_current_model_id?: bool,
+     * }>  $agents
      * @param  list<int>|null  $linkedProjectIds
      */
     public function recordHeartbeat(string $companionVersion, array $agents, ?array $linkedProjectIds = null): void
     {
+        $storedAgents = [];
+        $mergedAgentModels = $this->agent_models ?? [];
+        $hasModelUpdates = false;
+
+        foreach ($agents as $agent) {
+            $agentName = $agent['name'];
+            $storedAgents[] = [
+                'name' => $agentName,
+                'version' => $agent['version'],
+            ];
+
+            $hasModels = (bool) ($agent['has_models'] ?? array_key_exists('models', $agent));
+            $hasCurrentModelId = (bool) ($agent['has_current_model_id'] ?? array_key_exists('current_model_id', $agent));
+
+            if (! $hasModels && ! $hasCurrentModelId) {
+                continue;
+            }
+
+            $hasModelUpdates = true;
+            $existingEntry = is_array($mergedAgentModels[$agentName] ?? null) ? $mergedAgentModels[$agentName] : [];
+            $existingModels = is_array($existingEntry['models'] ?? null) ? $existingEntry['models'] : [];
+
+            $nextModels = $hasModels && is_array($agent['models'] ?? null)
+                ? $agent['models']
+                : $existingModels;
+
+            $candidateCurrentId = $hasCurrentModelId
+                ? ($agent['current_model_id'] ?? null)
+                : ($existingEntry['current_model_id'] ?? null);
+
+            $validModelIds = array_column($nextModels, 'id');
+            $nextCurrentId = is_string($candidateCurrentId) && in_array($candidateCurrentId, $validModelIds, true)
+                ? $candidateCurrentId
+                : null;
+
+            $mergedAgentModels[$agentName] = [
+                'current_model_id' => $nextCurrentId,
+                'models' => array_values($nextModels),
+            ];
+        }
+
         $attributes = [
             'companion_version' => $companionVersion,
-            'agents' => $agents,
+            'agents' => $storedAgents,
             'last_seen_at' => now(),
         ];
+
+        if ($hasModelUpdates) {
+            $attributes['agent_models'] = $mergedAgentModels;
+        }
 
         if ($linkedProjectIds !== null) {
             $attributes['linked_project_ids'] = array_values($linkedProjectIds);

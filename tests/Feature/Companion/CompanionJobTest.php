@@ -11,6 +11,7 @@ use App\Models\CompanionJob;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\DB;
 
 it('allows only the device owner to create a Ping job and stores only ids in payload', function () {
     $this->freezeSecond();
@@ -232,4 +233,72 @@ it('fails a claimed job when the companion reports an unknown job type and rejec
             'error_code' => 'unknown_job_type',
         ])
         ->and($failedJob->completed_at->equalTo(now()))->toBeTrue();
+});
+
+it('lists pending unexpired jobs for the owning device in bounded queries without touching last_seen_at and enforces per-device rate limit', function () {
+    $this->freezeSecond();
+
+    $userA = User::factory()->create();
+    $userB = User::factory()->create();
+
+    $tokenA = CompanionDevice::generatePlainTextToken();
+    $initialSeenAt = now()->subSeconds(10);
+    $deviceA = CompanionDevice::factory()->for($userA)->withPlainTextToken($tokenA)->create([
+        'last_seen_at' => $initialSeenAt,
+    ]);
+    $tokenB = CompanionDevice::generatePlainTextToken();
+    $deviceB = CompanionDevice::factory()->for($userB)->withPlainTextToken($tokenB)->create();
+
+    $pendingOne = app(CreateCompanionPingJobAction::class)($userA, $deviceA);
+    $pendingTwo = app(CreateCompanionPingJobAction::class)($userA, $deviceA);
+    CompanionJob::factory()->for($deviceA)->for($userA)->claimed()->create();
+    CompanionJob::factory()->for($deviceA)->for($userA)->expired()->create();
+    app(CreateCompanionPingJobAction::class)($userB, $deviceB);
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    $listResponse = $this->withHeader('Authorization', 'Bearer '.$tokenA)
+        ->getJson(route('companion.jobs.index'))
+        ->assertSuccessful()
+        ->assertJsonPath('poll_interval', CompanionJob::POLL_INTERVAL_SECONDS);
+
+    $listQueries = DB::getQueryLog();
+    DB::disableQueryLog();
+
+    expect($listResponse->json('jobs'))->toHaveCount(2)
+        ->and(array_column($listResponse->json('jobs'), 'id'))->toBe([$pendingOne->id, $pendingTwo->id])
+        ->and($listResponse->json('jobs.0.created_at'))->toBe($pendingOne->created_at->toIso8601String())
+        ->and($deviceA->fresh()->last_seen_at->equalTo($initialSeenAt))->toBeTrue()
+        ->and(count($listQueries))->toBeLessThanOrEqual(3);
+
+    // Query count on claim endpoint stays bounded and free of N+1 or context queries.
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    $this->withHeader('Authorization', 'Bearer '.$tokenA)
+        ->postJson(route('companion.jobs.claim', ['job' => $pendingOne->id]))
+        ->assertSuccessful();
+
+    $claimQueries = DB::getQueryLog();
+    DB::disableQueryLog();
+
+    expect(count($claimQueries))->toBeLessThanOrEqual(5);
+
+    // Rate limit fits 3s polling (20/min) + claims with margin, scoped per device.
+    expect(CompanionJob::MAX_POLL_ATTEMPTS_PER_MINUTE)->toBeGreaterThanOrEqual(40);
+
+    for ($attempt = 1; $attempt <= CompanionJob::MAX_POLL_ATTEMPTS_PER_MINUTE - 2; $attempt++) {
+        $this->withHeader('Authorization', 'Bearer '.$tokenA)
+            ->getJson(route('companion.jobs.index'))
+            ->assertSuccessful();
+    }
+
+    $this->withHeader('Authorization', 'Bearer '.$tokenA)
+        ->getJson(route('companion.jobs.index'))
+        ->assertTooManyRequests();
+
+    $this->withHeader('Authorization', 'Bearer '.$tokenB)
+        ->getJson(route('companion.jobs.index'))
+        ->assertSuccessful();
 });

@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\AiConversations\RetryAiReplyAction;
+use App\Actions\AiConversations\SelectAiConversationModelAction;
 use App\Actions\AiConversations\SendAiMessageAction;
 use App\Actions\AiConversations\StartAiConversationAction;
 use App\Actions\AiConversations\SwitchAiConversationSourceAction;
@@ -18,6 +19,7 @@ use App\Exceptions\Companion\CompanionAgentMissingException;
 use App\Exceptions\Companion\CompanionDeviceOfflineException;
 use App\Exceptions\Companion\CompanionDeviceRevokedException;
 use App\Exceptions\Companion\DeviceAlreadyHasActiveAskException;
+use App\Exceptions\Companion\InvalidAgentModelException;
 use App\Exceptions\Companion\ProjectNotLinkedToDeviceException;
 use App\Jobs\GenerateAiReplyJob;
 use App\Models\AiConnection;
@@ -268,4 +270,97 @@ it('expires timed-out or offline computer-source pending messages via companion:
 
     expect($askJobsForFresh)->toHaveCount(2);
     Queue::assertPushed(GenerateAiReplyJob::class, 1); // Only the original $apiPending dispatch.
+});
+
+it('persists chosen agent_model_id, carries model_id in job payload, rejects other devices models, and falls back to default when stale', function () {
+    Queue::fake();
+
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+
+    $deviceA = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'MacBook-Pro',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+        'agent_models' => [
+            CompanionAgentCli::Antigravity->value => [
+                'current_model_id' => 'gemini-4-neon-high',
+                'models' => [
+                    ['id' => 'gemini-4-neon-low', 'name' => 'Gemini 4 Neon (Low)'],
+                    ['id' => 'gemini-4-neon-high', 'name' => 'Gemini 4 Neon (High)'],
+                ],
+            ],
+        ],
+    ]);
+
+    $deviceB = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'Linux-Box',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+        'agent_models' => [
+            CompanionAgentCli::Antigravity->value => [
+                'current_model_id' => 'claude-sonnet-4',
+                'models' => [
+                    ['id' => 'claude-sonnet-4', 'name' => 'Claude Sonnet 4'],
+                ],
+            ],
+        ],
+    ]);
+
+    // Starting with another device's model is rejected.
+    expect(fn () => app(StartAiConversationAction::class)($owner, $project, $deviceA, 'claude-sonnet-4'))
+        ->toThrow(InvalidAgentModelException::class);
+
+    $conversation = app(StartAiConversationAction::class)($owner, $project, $deviceA, 'gemini-4-neon-low');
+    expect($conversation->agent_model_id)->toBe('gemini-4-neon-low');
+
+    // Selecting another device's model on an existing conversation is rejected.
+    expect(fn () => app(SelectAiConversationModelAction::class)($conversation, $owner, 'claude-sonnet-4'))
+        ->toThrow(InvalidAgentModelException::class);
+
+    // Sending carries chosen model_id in ids-only AskAgent payload.
+    $replyOne = app(SendAiMessageAction::class)($conversation, $user = $owner, 'First question');
+    $jobOne = CompanionJob::query()->where('payload->ai_message_id', $replyOne->id)->firstOrFail();
+
+    expect($jobOne->payload)->toBe([
+        'ai_message_id' => $replyOne->id,
+        'model_id' => 'gemini-4-neon-low',
+    ]);
+
+    $replyOne->markCompleted('Done', 'gemini-4-neon-low');
+
+    // Changing model between messages works, and switching device clears agent_model_id.
+    $updatedConversation = app(SelectAiConversationModelAction::class)($conversation->fresh(), $owner, 'gemini-4-neon-high');
+    expect($updatedConversation->agent_model_id)->toBe('gemini-4-neon-high');
+
+    // Device removes gemini-4-neon-high in a newer heartbeat -> stale choice falls back to default on send.
+    $deviceA->recordHeartbeat('0.5.0', [
+        [
+            'name' => CompanionAgentCli::Antigravity->value,
+            'version' => '1.5.20',
+            'current_model_id' => 'gemini-4-neon-low',
+            'models' => [
+                ['id' => 'gemini-4-neon-low', 'name' => 'Gemini 4 Neon (Low)'],
+            ],
+        ],
+    ]);
+
+    $replyTwo = app(SendAiMessageAction::class)($updatedConversation->fresh(), $owner, 'Second question');
+    $jobTwo = CompanionJob::query()->where('payload->ai_message_id', $replyTwo->id)->firstOrFail();
+
+    expect($updatedConversation->fresh()->agent_model_id)->toBeNull()
+        ->and($jobTwo->payload)->toBe([
+            'ai_message_id' => $replyTwo->id,
+            'model_id' => 'gemini-4-neon-low',
+        ]);
+
+    $replyTwo->markCompleted('Done', 'gemini-4-neon-low');
+
+    // Switching to another device clears agent_model_id.
+    $conversationOnA = app(SelectAiConversationModelAction::class)($updatedConversation->fresh(), $owner, 'gemini-4-neon-low');
+    $switchedToB = app(SwitchAiConversationSourceAction::class)($conversationOnA, $owner, $deviceB);
+    expect($switchedToB->companion_device_id)->toBe($deviceB->id)
+        ->and($switchedToB->agent_model_id)->toBeNull();
 });

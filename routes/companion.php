@@ -14,12 +14,14 @@ use App\Http\Controllers\Companion\FailCompanionJobController;
 use App\Http\Controllers\Companion\FetchAgentRunDecisionsController;
 use App\Http\Controllers\Companion\FinishAgentRunController;
 use App\Http\Controllers\Companion\FinishCompanionAskController;
+use App\Http\Controllers\Companion\ListCompanionJobsController;
 use App\Http\Controllers\Companion\PollCompanionPairingController;
 use App\Http\Controllers\Companion\ReportAgentRunPermissionController;
 use App\Http\Controllers\Companion\ShowAgentRunController;
 use App\Http\Controllers\Companion\ShowCompanionAskController;
 use App\Http\Controllers\Companion\StartCompanionPairingController;
 use App\Http\Middleware\AuthenticateCompanionDevice;
+use App\Models\CompanionJob;
 use Illuminate\Support\Facades\Route;
 
 // Public stateless pairing endpoints (rate limited per IP / per device code).
@@ -39,17 +41,22 @@ Route::middleware(AuthenticateCompanionDevice::class)->group(function (): void {
         ->middleware('throttle:'.RecordCompanionHeartbeatAction::RATE_LIMITER_NAME)
         ->name('companion.heartbeat');
 
-    Route::post('/jobs/{job}/claim', ClaimCompanionJobController::class)
-        ->whereNumber('job')
-        ->name('companion.jobs.claim');
+    Route::middleware('throttle:'.CompanionJob::RATE_LIMITER_NAME)->group(function (): void {
+        Route::get('/jobs', ListCompanionJobsController::class)
+            ->name('companion.jobs.index');
 
-    Route::post('/jobs/{job}/complete', CompleteCompanionJobController::class)
-        ->whereNumber('job')
-        ->name('companion.jobs.complete');
+        Route::post('/jobs/{job}/claim', ClaimCompanionJobController::class)
+            ->whereNumber('job')
+            ->name('companion.jobs.claim');
 
-    Route::post('/jobs/{job}/fail', FailCompanionJobController::class)
-        ->whereNumber('job')
-        ->name('companion.jobs.fail');
+        Route::post('/jobs/{job}/complete', CompleteCompanionJobController::class)
+            ->whereNumber('job')
+            ->name('companion.jobs.complete');
+
+        Route::post('/jobs/{job}/fail', FailCompanionJobController::class)
+            ->whereNumber('job')
+            ->name('companion.jobs.fail');
+    });
 
     Route::middleware('throttle:'.AppendAgentRunEventsAction::RATE_LIMITER_NAME)->group(function (): void {
         Route::get('/runs/{run}', ShowAgentRunController::class)

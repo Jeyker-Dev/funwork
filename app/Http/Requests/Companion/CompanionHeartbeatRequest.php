@@ -4,6 +4,7 @@ namespace App\Http\Requests\Companion;
 
 use App\Data\Companion\CompanionHeartbeatData;
 use App\Enums\CompanionAgentCli;
+use App\Support\AgentModelCatalog;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -25,6 +26,8 @@ class CompanionHeartbeatRequest extends FormRequest
             'agents.*' => ['required', 'array'],
             'agents.*.name' => ['required', 'string', 'distinct', Rule::enum(CompanionAgentCli::class)],
             'agents.*.version' => ['required', 'string', 'max:'.CompanionHeartbeatData::MAX_AGENT_VERSION_LENGTH],
+            'agents.*.models' => ['sometimes', 'nullable', 'array'],
+            'agents.*.current_model_id' => ['sometimes', 'nullable'],
             'linked_project_ids' => ['nullable', 'array', 'max:'.CompanionHeartbeatData::MAX_LINKED_PROJECT_IDS],
             'linked_project_ids.*' => ['required', 'integer', 'min:1'],
         ];
@@ -51,17 +54,49 @@ class CompanionHeartbeatRequest extends FormRequest
     {
         /** @var array{
          *     companion_version: string,
-         *     agents?: list<array{name: string, version: string}>|null,
+         *     agents?: list<array{
+         *         name: string,
+         *         version: string,
+         *         models?: array<int|string, mixed>|null,
+         *         current_model_id?: mixed,
+         *     }>|null,
          *     linked_project_ids?: list<int|string>|null,
          * } $validated
          */
         $validated = $this->validated();
 
         $agents = collect($validated['agents'] ?? [])
-            ->map(static fn (array $agent): array => [
-                'name' => $agent['name'],
-                'version' => trim($agent['version']),
-            ])
+            ->map(function (array $agent): array {
+                $entry = [
+                    'name' => $agent['name'],
+                    'version' => trim($agent['version']),
+                ];
+
+                if (array_key_exists('models', $agent) && is_array($agent['models'])) {
+                    $entry['has_models'] = true;
+                    $entry['models'] = AgentModelCatalog::sanitizeModels(
+                        $agent['models'],
+                        CompanionHeartbeatData::MAX_MODELS_PER_AGENT,
+                        CompanionHeartbeatData::MAX_MODEL_ID_LENGTH,
+                        CompanionHeartbeatData::MAX_MODEL_NAME_LENGTH,
+                    );
+                }
+
+                if (array_key_exists('current_model_id', $agent)) {
+                    $entry['has_current_model_id'] = true;
+                    $rawCurrentId = $agent['current_model_id'];
+                    $trimmedCurrentId = is_string($rawCurrentId) ? trim($rawCurrentId) : '';
+                    $entry['current_model_id'] = (
+                        $trimmedCurrentId !== ''
+                        && ! str_contains($trimmedCurrentId, "\0")
+                        && mb_strlen($trimmedCurrentId) <= CompanionHeartbeatData::MAX_MODEL_ID_LENGTH
+                    )
+                        ? $trimmedCurrentId
+                        : null;
+                }
+
+                return $entry;
+            })
             ->values()
             ->all();
 

@@ -20,6 +20,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'files_read',
     'usage',
     'last_chunk_sequence',
+    'pickup_ms',
+    'setup_ms',
+    'answer_ms',
     'status',
     'error',
 ])]
@@ -42,6 +45,8 @@ class AiMessage extends Model
 
     public const int MAX_FAILURE_REASON_LENGTH = 1_000;
 
+    public const int MAX_TIMING_MS = 86_400_000;
+
     public const int COMPANION_TIMEOUT_MINUTES = 5;
 
     public const string OFFLINE_FAILURE_REASON = 'Companion device went offline.';
@@ -56,6 +61,9 @@ class AiMessage extends Model
             'files_read' => 'array',
             'usage' => 'array',
             'last_chunk_sequence' => 'integer',
+            'pickup_ms' => 'integer',
+            'setup_ms' => 'integer',
+            'answer_ms' => 'integer',
         ];
     }
 
@@ -72,6 +80,11 @@ class AiMessage extends Model
     public function isFromCompanion(): bool
     {
         return filled($this->device_label) || $this->companion_device_id !== null;
+    }
+
+    public function hasTimings(): bool
+    {
+        return $this->pickup_ms !== null || $this->setup_ms !== null || $this->answer_ms !== null;
     }
 
     public function markCompleted(string $content, string $model): void
@@ -102,6 +115,9 @@ class AiMessage extends Model
             'files_read' => null,
             'usage' => null,
             'last_chunk_sequence' => 0,
+            'pickup_ms' => null,
+            'setup_ms' => null,
+            'answer_ms' => null,
             'status' => AiMessageStatus::Pending,
             'error' => null,
         ]);
@@ -117,6 +133,9 @@ class AiMessage extends Model
             'files_read' => null,
             'usage' => null,
             'last_chunk_sequence' => 0,
+            'pickup_ms' => null,
+            'setup_ms' => null,
+            'answer_ms' => null,
             'status' => AiMessageStatus::Pending,
             'error' => null,
         ]);
