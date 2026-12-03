@@ -312,3 +312,55 @@ test('another user receives 403 on conversation actions inside the Ask page comp
         $invoke($component)->assertForbidden();
     }
 });
+
+test('pending reply renders streaming attributes and toggles wire:poll based on echoConnected', function () {
+    $owner = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $owner->id]);
+    $connection = AiConnection::factory()->default()->create(['user_id' => $owner->id]);
+    $conversation = AiConversation::factory()->create([
+        'user_id' => $owner->id,
+        'project_id' => $project->id,
+        'ai_connection_id' => $connection->id,
+    ]);
+
+    AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::User,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'Explain the streaming setup.',
+    ]);
+
+    $pending = AiMessage::factory()->pending()->create([
+        'ai_conversation_id' => $conversation->id,
+        'content' => 'Starting answer...',
+        'last_chunk_sequence' => 3,
+    ]);
+
+    $component = Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
+        ->assertSet('echoConnected', false)
+        ->assertSeeHtml('wire:poll.2s')
+        ->assertSeeHtml('data-conversation-id="'.$conversation->id.'"')
+        ->assertSeeHtml('data-pending-message-id="'.$pending->id.'"')
+        ->assertSeeHtml('data-pending-sequence="3"')
+        ->assertSeeHtml('data-test="ask-streamed-text-'.$pending->id.'"')
+        ->assertSee('Starting answer...')
+        ->assertSee('Thinking');
+
+    $component->set('echoConnected', true)
+        ->assertSet('echoConnected', true)
+        ->assertDontSeeHtml('wire:poll')
+        ->assertSeeHtml('data-pending-message-id="'.$pending->id.'"')
+        ->assertSee('Thinking');
+
+    $component->set('echoConnected', false)
+        ->assertSet('echoConnected', false)
+        ->assertSeeHtml('wire:poll.2s');
+
+    $pending->markCompleted('Complete answer.', 'gpt-5');
+
+    $component->call('$refresh')
+        ->assertDontSeeHtml('wire:poll')
+        ->assertSeeHtml('data-pending-message-id=""')
+        ->assertSee('Complete answer.');
+});

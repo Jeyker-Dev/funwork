@@ -70,6 +70,8 @@ class extends Component
 
     public ?string $staleModelNotice = null;
 
+    public bool $echoConnected = false;
+
     public function mount(Project $project, ?AiConversation $conversation = null): void
     {
         $this->authorize('view', $project);
@@ -357,6 +359,7 @@ class extends Component
                 'device_label',
                 'files_read',
                 'tools_used',
+                'last_chunk_sequence',
                 'pickup_ms',
                 'setup_ms',
                 'answer_ms',
@@ -367,11 +370,20 @@ class extends Component
     }
 
     #[Computed]
-    public function hasPendingReply(): bool
+    public function pendingAssistantMessage(): ?AiMessage
     {
-        return $this->messages->contains(
+        /** @var AiMessage|null $pending */
+        $pending = $this->messages->first(
             fn (AiMessage $message): bool => $message->role === AiMessageRole::Assistant && $message->status->isPending()
         );
+
+        return $pending;
+    }
+
+    #[Computed]
+    public function hasPendingReply(): bool
+    {
+        return $this->pendingAssistantMessage instanceof AiMessage;
     }
 
     #[Computed]
@@ -932,6 +944,7 @@ class extends Component
             $this->conversations,
             $this->activeConversation,
             $this->messages,
+            $this->pendingAssistantMessage,
             $this->hasPendingReply,
             $this->latestAssistantMessageId,
             $this->latestUserMessageId,
@@ -1028,7 +1041,11 @@ class extends Component
 ?>
 
 <div
-    @if ($this->hasPendingReply) wire:poll.2s @endif
+    x-data="askStream()"
+    data-conversation-id="{{ $this->conversationId ?? '' }}"
+    data-pending-message-id="{{ $this->pendingAssistantMessage?->id ?? '' }}"
+    data-pending-sequence="{{ $this->pendingAssistantMessage?->last_chunk_sequence ?? 0 }}"
+    @if ($this->hasPendingReply && ! $this->echoConnected) wire:poll.2s @endif
     class="max-w-7xl mx-auto w-full min-w-0 py-1 sm:py-2"
 >
     <div class="flex flex-col lg:flex-row gap-5 min-w-0 lg:h-[calc(100vh-8.5rem)]">
@@ -1209,6 +1226,14 @@ class extends Component
                                                     {{ \App\Support\AiReplyFormatter::toHtml($message->content) }}
                                                 </div>
                                             @endif
+
+                                            <div
+                                                x-show="pendingMessageId === {{ $message->id }} && streamedText.length > 0"
+                                                x-cloak
+                                                x-text="streamedText"
+                                                data-test="ask-streamed-text-{{ $message->id }}"
+                                                class="text-sm text-ink whitespace-pre-wrap break-words min-w-0 max-w-full"
+                                            ></div>
 
                                             <flux:error name="permission" />
 

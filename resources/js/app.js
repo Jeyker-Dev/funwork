@@ -1,8 +1,10 @@
 import sort from '@alpinejs/sort'
 import Echo from 'laravel-echo'
 import Pusher from 'pusher-js'
+import createAskStream from './ask-stream'
 
 Alpine.plugin(sort)
+Alpine.data('askStream', createAskStream)
 
 if (import.meta.env.VITE_REVERB_APP_KEY) {
     window.Pusher = Pusher;
