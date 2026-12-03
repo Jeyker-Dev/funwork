@@ -103,6 +103,22 @@ it('rejects empty and too-long messages with named exceptions', function () {
     Queue::assertNothingPushed();
 });
 
+it('accepts a message longer than 4000 characters', function () {
+    Queue::fake();
+
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+    AiConnection::factory()->default()->create(['user_id' => $user->id]);
+    $conversation = app(StartAiConversationAction::class)($user, $project);
+
+    $longQuestion = str_repeat('a', 4_001);
+
+    $pendingReply = app(SendAiMessageAction::class)($conversation, $user, $longQuestion);
+
+    expect($pendingReply->status)->toBe(AiMessageStatus::Pending);
+    expect($conversation->messages()->where('role', AiMessageRole::User->value)->firstOrFail()->content)->toBe($longQuestion);
+});
+
 it('allows retrying only the latest failed assistant message and dispatches the job again', function () {
     Queue::fake();
 

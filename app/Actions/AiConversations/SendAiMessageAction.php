@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\RateLimiter;
 
 class SendAiMessageAction
 {
-    public const int MAX_CONTENT_LENGTH = 4_000;
+    public const int MAX_CONTENT_LENGTH = 100_000;
 
     public const int MAX_MESSAGES_PER_HOUR = 30;
 
