@@ -3,10 +3,12 @@
 namespace App\Actions\Companion;
 
 use App\Actions\Companion\Support\ApplyCompanionPermissionDecision;
+use App\Events\AskPermissionDecided;
 use App\Exceptions\Companion\AskMessageAlreadyFinishedException;
 use App\Models\AiMessage;
 use App\Models\AiMessagePermission;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 class DecideAskPermissionAction
@@ -41,10 +43,25 @@ class DecideAskPermissionAction
                     throw AskMessageAlreadyFinishedException::make();
                 }
             },
-            afterUpdate: static function () use ($message): void {
+            afterUpdate: static function () use ($message, $conversation, $permission, $targetStatus, $optionId): void {
                 AiMessage::query()
                     ->whereKey($message->id)
                     ->update(['updated_at' => now()]);
+
+                $conversationId = (int) $conversation->id;
+                $messageId = (int) $message->id;
+                $permissionId = (int) $permission->id;
+                $status = $targetStatus->value;
+
+                DB::afterCommit(static function () use ($conversationId, $messageId, $permissionId, $status, $optionId): void {
+                    AskPermissionDecided::dispatch(
+                        $conversationId,
+                        $messageId,
+                        $permissionId,
+                        $status,
+                        $optionId,
+                    );
+                });
             },
         );
     }

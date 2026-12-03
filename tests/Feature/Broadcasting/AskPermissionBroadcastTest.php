@@ -2,6 +2,7 @@
 
 use App\Actions\AiConversations\SendAiMessageAction;
 use App\Actions\AiConversations\StartAiConversationAction;
+use App\Actions\Companion\DecideAskPermissionAction;
 use App\Actions\Companion\ReportAskPermissionAction;
 use App\Data\Companion\ReportAgentRunPermissionData;
 use App\Enums\AgentPermissionStatus;
@@ -9,6 +10,7 @@ use App\Enums\CompanionAgentCli;
 use App\Events\AskChunksAppended;
 use App\Events\AskPermissionCreated;
 use App\Events\AskPermissionDecided;
+use App\Exceptions\Companion\AgentPermissionAlreadyDecidedException;
 use App\Exceptions\Companion\DuplicateAgentPermissionRequestException;
 use App\Models\AiConnection;
 use App\Models\CompanionDevice;
@@ -144,4 +146,51 @@ it('dispatches AskPermissionCreated only after the outer transaction commits and
         ->toThrow(DuplicateAgentPermissionRequestException::class);
 
     Event::assertDispatchedTimes(AskPermissionCreated::class, 1);
+});
+
+it('dispatches AskPermissionDecided only after the outer transaction commits and never on a second decision', function () {
+    Event::fake([AskPermissionCreated::class, AskPermissionDecided::class]);
+
+    [$owner, $device, $conversation, $message] = createAskPermissionContext();
+    $permission = app(ReportAskPermissionAction::class)($device, $message->id, makePermissionInput('tc-decide-1'));
+
+    DB::transaction(function () use ($owner, $permission): void {
+        app(DecideAskPermissionAction::class)($owner, $permission, 'allow');
+
+        Event::assertNotDispatched(AskPermissionDecided::class);
+    });
+
+    Event::assertDispatchedTimes(AskPermissionDecided::class, 1);
+    Event::assertDispatched(
+        AskPermissionDecided::class,
+        fn (AskPermissionDecided $event): bool => $event->conversationId === $conversation->id
+            && $event->messageId === $message->id
+            && $event->permissionId === $permission->id
+            && $event->status === AgentPermissionStatus::Allowed->value
+            && $event->optionId === 'allow',
+    );
+
+    expect(fn () => app(DecideAskPermissionAction::class)($owner, $permission->fresh(), 'deny'))
+        ->toThrow(AgentPermissionAlreadyDecidedException::class);
+
+    Event::assertDispatchedTimes(AskPermissionDecided::class, 1);
+});
+
+it('dispatches no AskPermissionDecided event when an outer transaction rolls back', function () {
+    Event::fake([AskPermissionCreated::class, AskPermissionDecided::class]);
+
+    [$owner, $device, , $message] = createAskPermissionContext();
+    $permission = app(ReportAskPermissionAction::class)($device, $message->id, makePermissionInput('tc-rollback-1'));
+
+    try {
+        DB::transaction(function () use ($owner, $permission): void {
+            app(DecideAskPermissionAction::class)($owner, $permission, 'deny');
+
+            throw new RuntimeException('Simulated outer failure');
+        });
+    } catch (RuntimeException) {
+    }
+
+    expect($permission->fresh()->status)->toBe(AgentPermissionStatus::Pending);
+    Event::assertNotDispatched(AskPermissionDecided::class);
 });
