@@ -1448,6 +1448,7 @@ class extends Component
                                         <span class="hidden sm:inline">{{ __('Enter to send · Shift+Enter for new line') }}</span>
                                         <span
                                             class="tabular-nums"
+                                            x-show="charCount >= maxChars * 0.9"
                                             :class="charCount > maxChars ? 'text-danger dark:text-red-400 font-medium' : ''"
                                             x-text="`${charCount.toLocaleString()} / ${maxChars.toLocaleString()}`"
                                         >
