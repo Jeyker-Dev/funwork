@@ -1,3 +1,6 @@
+const INITIAL_RECONNECT_DELAY_MS = 1000;
+const MAX_RECONNECT_DELAY_MS = 30_000;
+
 export default function createAskStream() {
     return {
         conversationId: null,
@@ -10,16 +13,22 @@ export default function createAskStream() {
         socketConnected: false,
         subscribedChannel: null,
         refreshInFlight: false,
+        reconnectTimer: null,
+        reconnectAttempt: 0,
+        isDestroyed: false,
         stopConnectionListener: null,
         attributeObserver: null,
 
         init() {
+            this.isDestroyed = false;
             this.syncFromDom();
             this.observeDomState();
             this.setupEcho();
         },
 
         destroy() {
+            this.isDestroyed = true;
+            this.clearReconnectTimer();
             this.attributeObserver?.disconnect();
             this.attributeObserver = null;
             this.stopConnectionListener?.();
@@ -107,10 +116,22 @@ export default function createAskStream() {
             }
 
             const applyStatus = (status) => {
+                const rawState = echo.connector?.pusher?.connection?.state;
                 const connected = status === 'connected';
                 const becameConnected = connected && ! this.socketConnected;
+                const shouldReconnect =
+                    rawState === 'unavailable'
+                    || rawState === 'failed'
+                    || status === 'failed';
 
                 this.socketConnected = connected;
+
+                if (connected) {
+                    this.clearReconnectTimer();
+                    this.reconnectAttempt = 0;
+                } else if (shouldReconnect) {
+                    this.scheduleReconnect();
+                }
 
                 const needsLivewireSync = Boolean(this.$wire.echoConnected) !== connected;
 
@@ -134,6 +155,60 @@ export default function createAskStream() {
                 : 'disconnected';
 
             applyStatus(initialStatus);
+        },
+
+        clearReconnectTimer() {
+            if (this.reconnectTimer !== null) {
+                clearTimeout(this.reconnectTimer);
+                this.reconnectTimer = null;
+            }
+        },
+
+        scheduleReconnect() {
+            if (this.isDestroyed || this.reconnectTimer !== null) {
+                return;
+            }
+
+            const pusher = window.Echo?.connector?.pusher;
+
+            if (! pusher || typeof pusher.connect !== 'function') {
+                return;
+            }
+
+            const delayMs = Math.min(
+                INITIAL_RECONNECT_DELAY_MS * (2 ** this.reconnectAttempt),
+                MAX_RECONNECT_DELAY_MS,
+            );
+            this.reconnectAttempt += 1;
+
+            this.reconnectTimer = setTimeout(() => {
+                this.reconnectTimer = null;
+                this.attemptReconnect();
+            }, delayMs);
+        },
+
+        attemptReconnect() {
+            if (this.isDestroyed) {
+                return;
+            }
+
+            const pusher = window.Echo?.connector?.pusher;
+
+            if (! pusher || typeof pusher.connect !== 'function') {
+                return;
+            }
+
+            const state = pusher.connection?.state;
+
+            if (state === 'connected' || state === 'connecting') {
+                return;
+            }
+
+            if (state !== 'disconnected' && typeof pusher.disconnect === 'function') {
+                pusher.disconnect();
+            }
+
+            pusher.connect();
         },
 
         syncSubscription() {
