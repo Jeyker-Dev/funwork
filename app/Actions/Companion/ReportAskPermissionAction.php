@@ -4,6 +4,7 @@ namespace App\Actions\Companion;
 
 use App\Data\Companion\ReportAgentRunPermissionData;
 use App\Enums\AgentPermissionStatus;
+use App\Events\AskPermissionCreated;
 use App\Exceptions\Companion\AskMessageAlreadyFinishedException;
 use App\Exceptions\Companion\DuplicateAgentPermissionRequestException;
 use App\Models\AiMessagePermission;
@@ -47,6 +48,20 @@ class ReportAskPermissionAction
             ]);
 
             $message->touch();
+
+            $conversationId = (int) $message->ai_conversation_id;
+            $createdMessageId = (int) $message->id;
+            $permissionId = (int) $permission->id;
+            $status = $permission->status->value;
+
+            DB::afterCommit(static function () use ($conversationId, $createdMessageId, $permissionId, $status): void {
+                AskPermissionCreated::dispatch(
+                    $conversationId,
+                    $createdMessageId,
+                    $permissionId,
+                    $status,
+                );
+            });
 
             return $permission;
         });
