@@ -369,21 +369,21 @@ class extends Component
             ]);
     }
 
+    /**
+     * @return Collection<int, AiMessage>
+     */
     #[Computed]
-    public function pendingAssistantMessage(): ?AiMessage
+    public function pendingAssistantMessages(): Collection
     {
-        /** @var AiMessage|null $pending */
-        $pending = $this->messages->first(
-            fn (AiMessage $message): bool => $message->role === AiMessageRole::Assistant && $message->status->isPending()
-        );
-
-        return $pending;
+        return $this->messages
+            ->filter(fn (AiMessage $message): bool => $message->role === AiMessageRole::Assistant && $message->status->isPending())
+            ->values();
     }
 
     #[Computed]
     public function hasPendingReply(): bool
     {
-        return $this->pendingAssistantMessage instanceof AiMessage;
+        return $this->pendingAssistantMessages->isNotEmpty();
     }
 
     #[Computed]
@@ -944,7 +944,7 @@ class extends Component
             $this->conversations,
             $this->activeConversation,
             $this->messages,
-            $this->pendingAssistantMessage,
+            $this->pendingAssistantMessages,
             $this->hasPendingReply,
             $this->latestAssistantMessageId,
             $this->latestUserMessageId,
@@ -1043,8 +1043,8 @@ class extends Component
 <div
     x-data="askStream()"
     data-conversation-id="{{ $this->conversationId ?? '' }}"
-    data-pending-message-id="{{ $this->pendingAssistantMessage?->id ?? '' }}"
-    data-pending-sequence="{{ $this->pendingAssistantMessage?->last_chunk_sequence ?? 0 }}"
+    data-pending-message-ids="{{ $this->pendingAssistantMessages->pluck('id')->implode(',') }}"
+    data-pending-sequences="{{ json_encode((object) $this->pendingAssistantMessages->mapWithKeys(fn (\App\Models\AiMessage $message): array => [(string) $message->id => (int) $message->last_chunk_sequence])->all()) }}"
     @if ($this->hasPendingReply && ! $this->echoConnected) wire:poll.2s @endif
     class="max-w-7xl mx-auto w-full min-w-0 py-1 sm:py-2"
 >
@@ -1228,9 +1228,9 @@ class extends Component
                                             @endif
 
                                             <div
-                                                x-show="pendingMessageId === {{ $message->id }} && streamedText.length > 0"
+                                                x-show="streamedTextFor({{ $message->id }}).length > 0"
                                                 x-cloak
-                                                x-text="streamedText"
+                                                x-text="streamedTextFor({{ $message->id }})"
                                                 data-test="ask-streamed-text-{{ $message->id }}"
                                                 class="text-sm text-ink whitespace-pre-wrap break-words min-w-0 max-w-full"
                                             ></div>

@@ -4,12 +4,8 @@ const MAX_RECONNECT_DELAY_MS = 30_000;
 export default function createAskStream() {
     return {
         conversationId: null,
-        pendingMessageId: null,
-        serverSequence: 0,
-        lastAppliedSequence: 0,
-        highestSeenSequence: 0,
-        streamedChunks: [],
-        streamedText: '',
+        pendingMessageIds: [],
+        messageStreams: {},
         decidedPermissions: {},
         pendingDecisionIds: {},
         socketConnected: false,
@@ -48,30 +44,39 @@ export default function createAskStream() {
                 attributes: true,
                 attributeFilter: [
                     'data-conversation-id',
-                    'data-pending-message-id',
-                    'data-pending-sequence',
+                    'data-pending-message-ids',
+                    'data-pending-sequences',
                 ],
             });
         },
 
         syncFromDom() {
             const nextConversationId = this.parseOptionalInt(this.$el.dataset.conversationId);
-            const nextPendingMessageId = this.parseOptionalInt(this.$el.dataset.pendingMessageId);
-            const nextServerSequence = Math.max(0, this.parseOptionalInt(this.$el.dataset.pendingSequence) ?? 0);
-
+            const nextPendingIds = this.parseIdList(this.$el.dataset.pendingMessageIds);
+            const nextServerSequences = this.parseSequenceMap(this.$el.dataset.pendingSequences);
             const conversationChanged = nextConversationId !== this.conversationId;
-            const messageChanged = nextPendingMessageId !== this.pendingMessageId;
 
             this.conversationId = nextConversationId;
-            this.pendingMessageId = nextPendingMessageId;
-            this.serverSequence = nextServerSequence;
+            this.pendingMessageIds = nextPendingIds;
 
-            if (conversationChanged || messageChanged) {
-                this.resetStreamBuffer(nextServerSequence);
-            } else {
-                this.reconcileWithServerSequence(nextServerSequence);
+            if (conversationChanged) {
+                this.decidedPermissions = {};
+                this.pendingDecisionIds = {};
+                this.messageStreams = {};
             }
 
+            const nextStreams = {};
+
+            for (const id of nextPendingIds) {
+                const serverSequence = nextServerSequences[id] ?? 0;
+                const existing = this.messageStreams[id];
+
+                nextStreams[id] = existing
+                    ? this.reconcileStreamState(existing, serverSequence)
+                    : this.createStreamState(serverSequence);
+            }
+
+            this.messageStreams = nextStreams;
             this.syncSubscription();
         },
 
@@ -85,30 +90,91 @@ export default function createAskStream() {
             return Number.isNaN(parsed) ? null : parsed;
         },
 
-        resetStreamBuffer(serverSequence) {
-            this.lastAppliedSequence = serverSequence;
-            this.highestSeenSequence = serverSequence;
-            this.streamedChunks = [];
-            this.streamedText = '';
-            this.decidedPermissions = {};
-            this.pendingDecisionIds = {};
+        parseIdList(value) {
+            if (typeof value !== 'string' || value.trim() === '') {
+                return [];
+            }
+
+            const ids = [];
+
+            for (const part of value.split(',')) {
+                const parsed = Number.parseInt(part.trim(), 10);
+
+                if (Number.isInteger(parsed) && parsed > 0 && ! ids.includes(parsed)) {
+                    ids.push(parsed);
+                }
+            }
+
+            return ids;
         },
 
-        reconcileWithServerSequence(serverSequence) {
-            if (serverSequence > this.lastAppliedSequence) {
-                this.lastAppliedSequence = serverSequence;
+        parseSequenceMap(value) {
+            if (typeof value !== 'string' || value.trim() === '') {
+                return {};
             }
 
-            if (serverSequence > this.highestSeenSequence) {
-                this.highestSeenSequence = serverSequence;
-            }
+            try {
+                const parsed = JSON.parse(value);
 
-            this.streamedChunks = this.streamedChunks.filter(
-                (chunk) => chunk.sequence > serverSequence,
-            );
-            this.streamedText = this.streamedChunks
-                .map((chunk) => chunk.text)
-                .join('');
+                if (! parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                    return {};
+                }
+
+                const sequences = {};
+
+                for (const [rawId, rawSequence] of Object.entries(parsed)) {
+                    const id = Number.parseInt(rawId, 10);
+                    const sequence = Number.parseInt(String(rawSequence), 10);
+
+                    if (Number.isInteger(id) && id > 0 && Number.isInteger(sequence) && sequence >= 0) {
+                        sequences[id] = sequence;
+                    }
+                }
+
+                return sequences;
+            } catch {
+                return {};
+            }
+        },
+
+        createStreamState(serverSequence) {
+            return {
+                lastAppliedSequence: serverSequence,
+                highestSeenSequence: serverSequence,
+                chunks: [],
+                text: '',
+            };
+        },
+
+        reconcileStreamState(existing, serverSequence) {
+            const chunks = existing.chunks.filter((chunk) => chunk.sequence > serverSequence);
+
+            return {
+                lastAppliedSequence: Math.max(existing.lastAppliedSequence, serverSequence),
+                highestSeenSequence: Math.max(existing.highestSeenSequence, serverSequence),
+                chunks,
+                text: chunks.map((chunk) => chunk.text).join(''),
+            };
+        },
+
+        hasPendingMessages() {
+            return this.pendingMessageIds.length > 0;
+        },
+
+        isPendingMessage(messageId) {
+            return this.pendingMessageIds.includes(messageId);
+        },
+
+        streamedTextFor(messageId) {
+            return this.messageStreams[messageId]?.text ?? '';
+        },
+
+        hasPendingSequenceGap() {
+            return this.pendingMessageIds.some((id) => {
+                const stream = this.messageStreams[id];
+
+                return stream !== undefined && stream.highestSeenSequence > stream.lastAppliedSequence;
+            });
         },
 
         setupEcho() {
@@ -146,7 +212,7 @@ export default function createAskStream() {
 
                 this.syncSubscription();
 
-                if (becameConnected && ! needsLivewireSync && this.pendingMessageId !== null) {
+                if (becameConnected && ! needsLivewireSync && this.hasPendingMessages()) {
                     this.refreshFromServer();
                 }
             };
@@ -219,7 +285,7 @@ export default function createAskStream() {
         syncSubscription() {
             const echo = window.Echo;
             const targetChannel =
-                echo && this.socketConnected && this.conversationId !== null && this.pendingMessageId !== null
+                echo && this.socketConnected && this.conversationId !== null && this.hasPendingMessages()
                     ? `conversation.${this.conversationId}`
                     : null;
 
@@ -266,8 +332,7 @@ export default function createAskStream() {
             return Number.isInteger(conversationId)
                 && Number.isInteger(messageId)
                 && conversationId === this.conversationId
-                && this.pendingMessageId !== null
-                && messageId === this.pendingMessageId;
+                && this.isPendingMessage(messageId);
         },
 
         handleChunkEvent(payload) {
@@ -275,6 +340,7 @@ export default function createAskStream() {
                 return;
             }
 
+            const messageId = Number(payload.messageId);
             const sequence = Number(payload.sequence);
             const text = typeof payload.text === 'string' ? payload.text : '';
 
@@ -282,21 +348,36 @@ export default function createAskStream() {
                 return;
             }
 
-            if (sequence <= this.lastAppliedSequence) {
+            const stream = this.messageStreams[messageId] ?? this.createStreamState(0);
+
+            if (sequence <= stream.lastAppliedSequence) {
                 return;
             }
 
-            if (sequence > this.lastAppliedSequence + 1) {
-                this.highestSeenSequence = Math.max(this.highestSeenSequence, sequence);
+            if (sequence > stream.lastAppliedSequence + 1) {
+                this.messageStreams = {
+                    ...this.messageStreams,
+                    [messageId]: {
+                        ...stream,
+                        highestSeenSequence: Math.max(stream.highestSeenSequence, sequence),
+                    },
+                };
                 this.refreshFromServer();
 
                 return;
             }
 
-            this.lastAppliedSequence = sequence;
-            this.highestSeenSequence = Math.max(this.highestSeenSequence, sequence);
-            this.streamedChunks.push({ sequence, text });
-            this.streamedText += text;
+            const nextChunks = [...stream.chunks, { sequence, text }];
+
+            this.messageStreams = {
+                ...this.messageStreams,
+                [messageId]: {
+                    lastAppliedSequence: sequence,
+                    highestSeenSequence: Math.max(stream.highestSeenSequence, sequence),
+                    chunks: nextChunks,
+                    text: stream.text + text,
+                },
+            };
         },
 
         handlePermissionCreatedEvent(payload) {
@@ -383,7 +464,7 @@ export default function createAskStream() {
                 this.refreshInFlight = false;
             }
 
-            if (this.pendingMessageId !== null && (this.refreshQueued || this.highestSeenSequence > this.lastAppliedSequence)) {
+            if (this.hasPendingMessages() && (this.refreshQueued || this.hasPendingSequenceGap())) {
                 this.refreshQueued = false;
                 await this.refreshFromServer();
             }

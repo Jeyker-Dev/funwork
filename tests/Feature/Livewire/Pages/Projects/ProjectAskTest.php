@@ -336,13 +336,15 @@ test('pending reply renders streaming attributes and toggles wire:poll based on 
         'last_chunk_sequence' => 3,
     ]);
 
+    $expectedSequences = htmlspecialchars(json_encode([(string) $pending->id => 3]), ENT_QUOTES, 'UTF-8');
+
     $component = Livewire::actingAs($owner)
         ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
         ->assertSet('echoConnected', false)
         ->assertSeeHtml('wire:poll.2s')
         ->assertSeeHtml('data-conversation-id="'.$conversation->id.'"')
-        ->assertSeeHtml('data-pending-message-id="'.$pending->id.'"')
-        ->assertSeeHtml('data-pending-sequence="3"')
+        ->assertSeeHtml('data-pending-message-ids="'.$pending->id.'"')
+        ->assertSeeHtml('data-pending-sequences="'.$expectedSequences.'"')
         ->assertSeeHtml('data-test="ask-streamed-text-'.$pending->id.'"')
         ->assertSee('Starting answer...')
         ->assertSee('Thinking');
@@ -350,7 +352,7 @@ test('pending reply renders streaming attributes and toggles wire:poll based on 
     $component->set('echoConnected', true)
         ->assertSet('echoConnected', true)
         ->assertDontSeeHtml('wire:poll')
-        ->assertSeeHtml('data-pending-message-id="'.$pending->id.'"')
+        ->assertSeeHtml('data-pending-message-ids="'.$pending->id.'"')
         ->assertSee('Thinking');
 
     $component->set('echoConnected', false)
@@ -361,6 +363,49 @@ test('pending reply renders streaming attributes and toggles wire:poll based on 
 
     $component->call('$refresh')
         ->assertDontSeeHtml('wire:poll')
-        ->assertSeeHtml('data-pending-message-id=""')
+        ->assertSeeHtml('data-pending-message-ids=""')
+        ->assertSeeHtml('data-pending-sequences="{}"')
         ->assertSee('Complete answer.');
+});
+
+test('tracks every pending assistant message id in data-pending-message-ids when multiple are pending', function () {
+    $owner = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $owner->id]);
+    $connection = AiConnection::factory()->default()->create(['user_id' => $owner->id]);
+    $conversation = AiConversation::factory()->create([
+        'user_id' => $owner->id,
+        'project_id' => $project->id,
+        'ai_connection_id' => $connection->id,
+    ]);
+
+    AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::User,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'First question',
+    ]);
+
+    $firstPending = AiMessage::factory()->pending()->create([
+        'ai_conversation_id' => $conversation->id,
+        'content' => '',
+        'last_chunk_sequence' => 2,
+    ]);
+
+    $secondPending = AiMessage::factory()->pending()->create([
+        'ai_conversation_id' => $conversation->id,
+        'content' => '',
+        'last_chunk_sequence' => 5,
+    ]);
+
+    $expectedSequences = htmlspecialchars(json_encode([
+        (string) $firstPending->id => 2,
+        (string) $secondPending->id => 5,
+    ]), ENT_QUOTES, 'UTF-8');
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
+        ->assertSeeHtml('data-pending-message-ids="'.$firstPending->id.','.$secondPending->id.'"')
+        ->assertSeeHtml('data-pending-sequences="'.$expectedSequences.'"')
+        ->assertSeeHtml('data-test="ask-streamed-text-'.$firstPending->id.'"')
+        ->assertSeeHtml('data-test="ask-streamed-text-'.$secondPending->id.'"');
 });
