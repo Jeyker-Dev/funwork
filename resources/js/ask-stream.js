@@ -10,9 +10,12 @@ export default function createAskStream() {
         highestSeenSequence: 0,
         streamedChunks: [],
         streamedText: '',
+        decidedPermissions: {},
+        pendingDecisionIds: {},
         socketConnected: false,
         subscribedChannel: null,
         refreshInFlight: false,
+        refreshQueued: false,
         reconnectTimer: null,
         reconnectAttempt: 0,
         isDestroyed: false,
@@ -87,6 +90,8 @@ export default function createAskStream() {
             this.highestSeenSequence = serverSequence;
             this.streamedChunks = [];
             this.streamedText = '';
+            this.decidedPermissions = {};
+            this.pendingDecisionIds = {};
         },
 
         reconcileWithServerSequence(serverSequence) {
@@ -229,9 +234,16 @@ export default function createAskStream() {
             }
 
             this.subscribedChannel = targetChannel;
-            echo.private(targetChannel).listen('.ask.chunks.appended', (payload) => {
-                this.handleChunkEvent(payload);
-            });
+            echo.private(targetChannel)
+                .listen('.ask.chunks.appended', (payload) => {
+                    this.handleChunkEvent(payload);
+                })
+                .listen('.ask.permission.created', (payload) => {
+                    this.handlePermissionCreatedEvent(payload);
+                })
+                .listen('.ask.permission.decided', (payload) => {
+                    this.handlePermissionDecidedEvent(payload);
+                });
         },
 
         leaveChannel() {
@@ -243,26 +255,30 @@ export default function createAskStream() {
             this.subscribedChannel = null;
         },
 
-        handleChunkEvent(payload) {
+        isEventForActivePendingMessage(payload) {
             if (! payload || typeof payload !== 'object') {
-                return;
+                return false;
             }
 
             const conversationId = Number(payload.conversationId);
             const messageId = Number(payload.messageId);
-            const sequence = Number(payload.sequence);
-            const text = typeof payload.text === 'string' ? payload.text : '';
 
-            if (
-                ! Number.isInteger(conversationId)
-                || ! Number.isInteger(messageId)
-                || ! Number.isInteger(sequence)
-                || sequence < 1
-            ) {
+            return Number.isInteger(conversationId)
+                && Number.isInteger(messageId)
+                && conversationId === this.conversationId
+                && this.pendingMessageId !== null
+                && messageId === this.pendingMessageId;
+        },
+
+        handleChunkEvent(payload) {
+            if (! this.isEventForActivePendingMessage(payload)) {
                 return;
             }
 
-            if (conversationId !== this.conversationId || this.pendingMessageId === null || messageId !== this.pendingMessageId) {
+            const sequence = Number(payload.sequence);
+            const text = typeof payload.text === 'string' ? payload.text : '';
+
+            if (! Number.isInteger(sequence) || sequence < 1) {
                 return;
             }
 
@@ -283,12 +299,83 @@ export default function createAskStream() {
             this.streamedText += text;
         },
 
+        handlePermissionCreatedEvent(payload) {
+            if (! this.isEventForActivePendingMessage(payload)) {
+                return;
+            }
+
+            const permissionId = Number(payload.permissionId);
+
+            if (! Number.isInteger(permissionId) || permissionId < 1) {
+                return;
+            }
+
+            this.refreshFromServer();
+        },
+
+        handlePermissionDecidedEvent(payload) {
+            if (! this.isEventForActivePendingMessage(payload)) {
+                return;
+            }
+
+            const permissionId = Number(payload.permissionId);
+            const status = typeof payload.status === 'string' ? payload.status : '';
+
+            if (! Number.isInteger(permissionId) || permissionId < 1 || status === '') {
+                return;
+            }
+
+            this.decidedPermissions = {
+                ...this.decidedPermissions,
+                [permissionId]: status,
+            };
+
+            this.refreshFromServer();
+        },
+
+        decidedPermissionStatus(permissionId) {
+            return this.decidedPermissions[permissionId] ?? null;
+        },
+
+        isPermissionDecided(permissionId) {
+            return this.decidedPermissionStatus(permissionId) !== null;
+        },
+
+        isPermissionLocked(permissionId) {
+            return this.isPermissionDecided(permissionId) || Boolean(this.pendingDecisionIds[permissionId]);
+        },
+
+        async submitPermissionDecision(permissionId, approve) {
+            if (this.isPermissionLocked(permissionId)) {
+                return;
+            }
+
+            this.pendingDecisionIds = {
+                ...this.pendingDecisionIds,
+                [permissionId]: true,
+            };
+
+            try {
+                if (approve) {
+                    await this.$wire.approvePermission(permissionId);
+                } else {
+                    await this.$wire.denyPermission(permissionId);
+                }
+            } finally {
+                const { [permissionId]: _, ...remaining } = this.pendingDecisionIds;
+                this.pendingDecisionIds = remaining;
+            }
+        },
+
         async refreshFromServer() {
             if (this.refreshInFlight) {
+                this.refreshQueued = true;
+
                 return;
             }
 
             this.refreshInFlight = true;
+            this.refreshQueued = false;
 
             try {
                 await this.$wire.$refresh();
@@ -296,7 +383,8 @@ export default function createAskStream() {
                 this.refreshInFlight = false;
             }
 
-            if (this.pendingMessageId !== null && this.highestSeenSequence > this.lastAppliedSequence) {
+            if (this.pendingMessageId !== null && (this.refreshQueued || this.highestSeenSequence > this.lastAppliedSequence)) {
+                this.refreshQueued = false;
                 await this.refreshFromServer();
             }
         },

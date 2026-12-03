@@ -4,12 +4,14 @@ use App\Enums\AgentPermissionStatus;
 use App\Enums\AiMessageRole;
 use App\Enums\AiMessageStatus;
 use App\Enums\CompanionAgentCli;
+use App\Events\AskPermissionDecided;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
 use App\Models\AiMessagePermission;
 use App\Models\CompanionDevice;
 use App\Models\Project;
 use App\Models\User;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 
@@ -305,4 +307,65 @@ it('shows Regenerate only on latest assistant message and Edit only on latest us
         ->assertSeeHtml('wire:poll');
 
     expect($newPending->fresh()->status)->toBe(AiMessageStatus::Pending);
+});
+
+it('locks decided ask approval cards in the UI and rejects a second decision on the server without re-broadcasting', function () {
+    Event::fake([AskPermissionDecided::class]);
+
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'MacBook-Pro',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+    ]);
+
+    $conversation = AiConversation::factory()->create([
+        'user_id' => $owner->id,
+        'project_id' => $project->id,
+        'companion_device_id' => $device->id,
+    ]);
+
+    AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::User,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'Run tests',
+    ]);
+
+    $pending = AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'companion_device_id' => $device->id,
+        'role' => AiMessageRole::Assistant,
+        'status' => AiMessageStatus::Pending,
+        'content' => '',
+        'device_label' => 'MacBook-Pro',
+    ]);
+
+    $permission = AiMessagePermission::factory()->for($pending, 'aiMessage')->create([
+        'acp_request_id' => 'tc-double-1',
+        'title' => 'php artisan test --compact',
+        'kind' => 'execute',
+    ]);
+
+    $component = Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
+        ->assertSeeHtml('submitPermissionDecision('.$permission->id.', true)')
+        ->assertSeeHtml('submitPermissionDecision('.$permission->id.', false)')
+        ->assertSeeHtml('isPermissionLocked('.$permission->id.')')
+        ->assertSeeHtml('data-test="ask-permission-status-allowed-'.$permission->id.'"');
+
+    $component->call('approvePermission', $permission->id)
+        ->assertHasNoErrors()
+        ->assertDontSeeHtml('data-test="ask-permission-'.$permission->id.'"')
+        ->assertSee('Allowed');
+
+    Event::assertDispatchedTimes(AskPermissionDecided::class, 1);
+
+    $component->call('denyPermission', $permission->id)
+        ->assertHasErrors(['permission']);
+
+    expect($permission->fresh()->status)->toBe(AgentPermissionStatus::Allowed);
+    Event::assertDispatchedTimes(AskPermissionDecided::class, 1);
 });

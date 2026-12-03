@@ -57,9 +57,29 @@
             </h3>
         </div>
 
-        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-[11px] font-semibold">
+        <span
+            x-show="! isPermissionDecided({{ $permission->id }})"
+            data-test="ask-permission-status-pending-{{ $permission->id }}"
+            class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-[11px] font-semibold"
+        >
             <span class="size-1.5 rounded-full bg-amber-500" aria-hidden="true"></span>
             {{ __('Awaiting approval') }}
+        </span>
+        <span
+            x-show="decidedPermissionStatus({{ $permission->id }}) === '{{ \App\Enums\AgentPermissionStatus::Allowed->value }}'"
+            x-cloak
+            data-test="ask-permission-status-allowed-{{ $permission->id }}"
+            class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold {{ \App\Enums\AgentPermissionStatus::Allowed->badgeClasses() }}"
+        >
+            {{ __(\App\Enums\AgentPermissionStatus::Allowed->label()) }}
+        </span>
+        <span
+            x-show="decidedPermissionStatus({{ $permission->id }}) === '{{ \App\Enums\AgentPermissionStatus::Denied->value }}'"
+            x-cloak
+            data-test="ask-permission-status-denied-{{ $permission->id }}"
+            class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold {{ \App\Enums\AgentPermissionStatus::Denied->badgeClasses() }}"
+        >
+            {{ __(\App\Enums\AgentPermissionStatus::Denied->label()) }}
         </span>
     </div>
 
@@ -83,7 +103,7 @@
             <span class="break-words">{{ __('Runs in your linked repository on :device', ['device' => $deviceName]) }}</span>
         </span>
 
-        <span class="inline-flex items-center gap-1.5 font-medium tabular-nums shrink-0">
+        <span x-show="! isPermissionDecided({{ $permission->id }})" class="inline-flex items-center gap-1.5 font-medium tabular-nums shrink-0">
             <flux:icon.clock variant="micro" class="size-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
             <span>
                 {{ __('Auto-deny in') }}
@@ -95,13 +115,14 @@
     </div>
 
     @if ($isOwner && ($allowOptionId !== null || $rejectOptionId !== null))
-        <div class="flex flex-wrap items-center justify-end gap-2 pt-0.5">
+        <div x-show="! isPermissionDecided({{ $permission->id }})" class="flex flex-wrap items-center justify-end gap-2 pt-0.5">
             @if ($rejectOptionId !== null)
                 <flux:button
                     type="button"
                     size="sm"
                     variant="ghost"
-                    wire:click="denyPermission({{ $permission->id }})"
+                    x-on:click="submitPermissionDecision({{ $permission->id }}, false)"
+                    x-bind:disabled="isPermissionLocked({{ $permission->id }})"
                     data-test="deny-ask-permission-{{ $permission->id }}"
                     class="max-md:min-h-11"
                 >
@@ -114,7 +135,8 @@
                     type="button"
                     size="sm"
                     variant="primary"
-                    wire:click="approvePermission({{ $permission->id }})"
+                    x-on:click="submitPermissionDecision({{ $permission->id }}, true)"
+                    x-bind:disabled="isPermissionLocked({{ $permission->id }})"
                     data-test="allow-ask-permission-{{ $permission->id }}"
                     class="max-md:min-h-11"
                 >
