@@ -12,6 +12,7 @@ use App\Models\AiMessage;
 use App\Models\CompanionDevice;
 use App\Models\Project;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 
 function makePendingAskContext(): array
@@ -125,4 +126,35 @@ it('returns the expected summary payload and strips local file links on append',
 
     expect($message->fresh()->content)->toBe('See Task.php for details.')
         ->and($message->fresh()->last_chunk_sequence)->toBe(2);
+});
+
+it('waits until an outer transaction commits before dispatching AskChunksAppended events', function () {
+    Event::fake([AskChunksAppended::class]);
+
+    [$device, $conversation, $message] = makePendingAskContext();
+
+    DB::transaction(function () use ($device, $message): void {
+        app(AppendCompanionAskChunksAction::class)($device, $message->id, [
+            ['sequence' => 1, 'text' => 'Nested chunk 1. '],
+            ['sequence' => 2, 'text' => 'Nested chunk 2.'],
+        ]);
+
+        Event::assertNotDispatched(AskChunksAppended::class);
+    });
+
+    Event::assertDispatchedTimes(AskChunksAppended::class, 2);
+    Event::assertDispatched(
+        AskChunksAppended::class,
+        fn (AskChunksAppended $event): bool => $event->conversationId === $conversation->id
+            && $event->messageId === $message->id
+            && $event->sequence === 1
+            && $event->text === 'Nested chunk 1. ',
+    );
+    Event::assertDispatched(
+        AskChunksAppended::class,
+        fn (AskChunksAppended $event): bool => $event->conversationId === $conversation->id
+            && $event->messageId === $message->id
+            && $event->sequence === 2
+            && $event->text === 'Nested chunk 2.',
+    );
 });

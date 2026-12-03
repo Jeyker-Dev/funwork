@@ -33,9 +33,7 @@ class AppendCompanionAskChunksAction
             throw AskChunkPayloadTooLargeException::requestTooLarge();
         }
 
-        $conversationId = null;
-
-        $result = DB::transaction(function () use ($device, $messageId, $chunks, &$conversationId): array {
+        return DB::transaction(function () use ($device, $messageId, $chunks): array {
             $message = $this->findDeviceAskMessage->findForUpdate($device, $messageId);
 
             if ($message->status->isCancelled()) {
@@ -78,6 +76,17 @@ class AppendCompanionAskChunksAction
 
             $conversationId = (int) $message->ai_conversation_id;
 
+            DB::afterCommit(static function () use ($conversationId, $messageId, $chunks): void {
+                foreach ($chunks as $chunk) {
+                    AskChunksAppended::dispatch(
+                        $conversationId,
+                        $messageId,
+                        $chunk['sequence'],
+                        $chunk['text'],
+                    );
+                }
+            });
+
             return [
                 'appended' => count($chunks),
                 'last_sequence' => $lastSequence,
@@ -85,18 +94,5 @@ class AppendCompanionAskChunksAction
                 'cancel_requested' => false,
             ];
         });
-
-        if ($conversationId !== null) {
-            foreach ($chunks as $chunk) {
-                AskChunksAppended::dispatch(
-                    $conversationId,
-                    $messageId,
-                    $chunk['sequence'],
-                    $chunk['text'],
-                );
-            }
-        }
-
-        return $result;
     }
 }
