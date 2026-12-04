@@ -1,0 +1,17 @@
+[Unit]
+Description=Keystone Laravel queue worker (Sail)
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/funwork
+ExecStart=/usr/bin/docker compose exec -T -u sail laravel.test php artisan queue:work database --tries=1 --sleep=1
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=keystone-queue
+
+[Install]
+WantedBy=default.target
