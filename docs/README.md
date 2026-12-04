@@ -18,6 +18,7 @@ El backlog, el sprint actual y las decisiones (ADRs) se gestionan en la aplicaci
 - [`roadmap.md`](roadmap.md): fases, prioridades y por qué (auditoría del 2026-10-31).
 - [`areas/`](areas/): estado actual y reglas por área (frontend, backend, database, design).
 - **Decisiones (ADRs):** módulo **Decisions** en Keystone (barra lateral del proyecto → Decisions; `list_decisions` / `log_decision` vía MCP). Historial archivado en [`archive/decisions/`](archive/decisions/).
+- [`deploy/reverb.md`](deploy/reverb.md): operación de Laravel Reverb, variables de entorno, TLS y plantilla systemd ([`deploy/reverb.service`](deploy/reverb.service)).
 - [`changelog.md`](changelog.md): qué se hizo y cuándo.
 
 ## Ciclo de trabajo
