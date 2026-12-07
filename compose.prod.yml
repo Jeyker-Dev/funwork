@@ -20,13 +20,19 @@ services:
             - funwork
             - edge
 
+    # The base image healthcheck probes Caddy's admin port (2019), which only
+    # the app container serves. These workers would otherwise report unhealthy.
     queue:
         <<: *app
         command: ['php', 'artisan', 'queue:work', '--tries=3', '--max-time=3600']
+        healthcheck:
+            disable: true
 
     scheduler:
         <<: *app
         command: ['php', 'artisan', 'schedule:work']
+        healthcheck:
+            disable: true
 
     # Reverb WebSocket server. Only the edge proxy reaches it, on the shared
     # edge network, so nothing is published on the host. The proxy must route
@@ -34,6 +40,8 @@ services:
     reverb:
         <<: *app
         command: ['php', 'artisan', 'reverb:start', '--host=0.0.0.0', '--port=8080']
+        healthcheck:
+            disable: true
         expose:
             - '8080'
         networks:
