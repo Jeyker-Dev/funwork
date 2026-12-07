@@ -28,6 +28,18 @@ services:
         <<: *app
         command: ['php', 'artisan', 'schedule:work']
 
+    # Reverb WebSocket server. Only the edge proxy reaches it, on the shared
+    # edge network, so nothing is published on the host. The proxy must route
+    # the WebSocket path (/app/*) to reverb:8080 over TLS.
+    reverb:
+        <<: *app
+        command: ['php', 'artisan', 'reverb:start', '--host=0.0.0.0', '--port=8080']
+        expose:
+            - '8080'
+        networks:
+            - funwork
+            - edge
+
     mysql:
         image: 'mysql:8.4'
         restart: unless-stopped
