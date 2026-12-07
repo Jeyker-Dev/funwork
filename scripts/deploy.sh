@@ -92,8 +92,16 @@ main() {
 
     cp src/compose.prod.yml compose.prod.yml
 
+    # Vite values are compiled into the frontend, so they come from the server .env at build time.
+    vite_build_args=()
+    for key in VITE_REVERB_APP_KEY VITE_REVERB_HOST VITE_REVERB_PORT VITE_REVERB_SCHEME; do
+        value="$(grep -E "^${key}=" .env | tail -n 1 | cut -d= -f2- || true)"
+        vite_build_args+=(--build-arg "${key}=${value}")
+    done
+
     DOCKER_BUILDKIT=1 docker build \
         --secret id=composer_auth,src="$HOME/funwork/auth.json" \
+        "${vite_build_args[@]}" \
         -t "funwork:$sha" \
         -t funwork:latest \
         src

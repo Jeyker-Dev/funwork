@@ -38,6 +38,13 @@ COPY . .
 # app.css imports Flux styles from vendor/.
 COPY --from=vendor /app/vendor ./vendor
 
+# Vite compiles VITE_* values into the JS bundle, so they must exist at build time.
+# An empty key disables Laravel Echo and Ask falls back to polling.
+ARG VITE_REVERB_APP_KEY=
+ARG VITE_REVERB_HOST=
+ARG VITE_REVERB_PORT=443
+ARG VITE_REVERB_SCHEME=https
+
 RUN pnpm run build
 
 # --- Stage 3: runtime ----------------------------------------------------------
