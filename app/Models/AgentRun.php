@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\AgentKind;
 use App\Enums\AgentRunStatus;
+use App\Support\DateHelper;
 use Database\Factories\AgentRunFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -119,6 +120,33 @@ class AgentRun extends Model
     public function isCancelRequested(): bool
     {
         return $this->cancel_requested_at !== null;
+    }
+
+    public function durationSeconds(): ?int
+    {
+        if ($this->started_at === null || $this->finished_at === null) {
+            return null;
+        }
+
+        return max(0, (int) $this->started_at->diffInSeconds($this->finished_at, absolute: false));
+    }
+
+    public function formattedDuration(): ?string
+    {
+        $seconds = $this->durationSeconds();
+
+        return $seconds !== null ? DateHelper::formatDuration($seconds) : null;
+    }
+
+    public function formattedElapsedDuration(): ?string
+    {
+        if ($this->started_at === null) {
+            return null;
+        }
+
+        $seconds = max(0, (int) $this->started_at->diffInSeconds(now(), absolute: false));
+
+        return DateHelper::formatDuration($seconds);
     }
 
     public function formattedPrompt(): string

@@ -9,6 +9,10 @@ class DateHelper
 {
     private const int JUST_NOW_THRESHOLD_SECONDS = 60;
 
+    private const int SECONDS_PER_MINUTE = 60;
+
+    private const int SECONDS_PER_HOUR = 3600;
+
     public static function userTimezone(?User $user = null): string
     {
         return ($user ?? auth()->user())?->timezone ?? config('app.timezone', 'UTC');
@@ -52,5 +56,22 @@ class DateHelper
         }
 
         return $timestamp->locale('en')->diffForHumans();
+    }
+
+    /**
+     * Format a duration in seconds as m:ss or h:mm:ss.
+     */
+    public static function formatDuration(int $seconds): string
+    {
+        $totalSeconds = max(0, $seconds);
+        $hours = intdiv($totalSeconds, self::SECONDS_PER_HOUR);
+        $minutes = intdiv($totalSeconds % self::SECONDS_PER_HOUR, self::SECONDS_PER_MINUTE);
+        $remainingSeconds = $totalSeconds % self::SECONDS_PER_MINUTE;
+
+        if ($hours > 0) {
+            return sprintf('%d:%02d:%02d', $hours, $minutes, $remainingSeconds);
+        }
+
+        return sprintf('%d:%02d', $minutes, $remainingSeconds);
     }
 }

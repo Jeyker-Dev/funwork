@@ -318,10 +318,56 @@ class extends Component
 
             <span class="inline-flex items-center gap-1.5">
                 <flux:icon.clock class="size-4" aria-hidden="true" />
-                @if ($run->started_at)
-                    {{ __('Started :time', ['time' => $run->started_at->diffForHumans()]) }}
+                @if ($run->started_at === null)
+                    <span wire:key="run-duration-queued-{{ $run->id }}" data-test="run-queued-time">
+                        @if ($run->isActive())
+                            {{ __('Queued :time · Not started yet', ['time' => $run->created_at?->diffForHumans() ?? __('just now')]) }}
+                        @else
+                            {{ __('Queued :time · Never started', ['time' => $run->created_at?->diffForHumans() ?? __('just now')]) }}
+                        @endif
+                    </span>
+                @elseif ($run->isActive())
+                    <span
+                        wire:key="run-duration-active-{{ $run->id }}"
+                        data-test="run-live-timer"
+                        x-data="{
+                            startedAtMs: {{ $run->started_at->getTimestampMs() }},
+                            formatted: '',
+                            intervalId: null,
+                            init() {
+                                this.update();
+                                this.intervalId = setInterval(() => this.update(), 1000);
+                            },
+                            destroy() {
+                                if (this.intervalId !== null) {
+                                    clearInterval(this.intervalId);
+                                    this.intervalId = null;
+                                }
+                            },
+                            update() {
+                                const elapsed = Math.max(0, Math.floor((Date.now() - this.startedAtMs) / 1000));
+                                const hours = Math.floor(elapsed / 3600);
+                                const minutes = Math.floor((elapsed % 3600) / 60);
+                                const seconds = elapsed % 60;
+                                const pad = (value) => String(value).padStart(2, '0');
+                                this.formatted = hours > 0
+                                    ? `${hours}:${pad(minutes)}:${pad(seconds)}`
+                                    : `${minutes}:${pad(seconds)}`;
+                            },
+                        }"
+                        class="inline-flex items-center gap-1.5"
+                    >
+                        <span>{{ __('Running for') }}</span>
+                        <span wire:ignore x-text="formatted" class="tabular-nums font-medium text-ink">{{ $run->formattedElapsedDuration() }}</span>
+                    </span>
+                @elseif ($run->finished_at !== null)
+                    <span wire:key="run-duration-finished-{{ $run->id }}" data-test="run-fixed-duration" class="tabular-nums">
+                        {{ __('Ran for :duration', ['duration' => $run->formattedDuration()]) }}
+                    </span>
                 @else
-                    {{ __('Queued :time', ['time' => $run->created_at?->diffForHumans()]) }}
+                    <span wire:key="run-duration-started-{{ $run->id }}">
+                        {{ __('Started :time', ['time' => $run->started_at->diffForHumans()]) }}
+                    </span>
                 @endif
             </span>
         </div>

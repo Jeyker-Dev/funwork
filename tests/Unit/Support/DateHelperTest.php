@@ -63,3 +63,13 @@ test('relativeAge returns just now under one minute and diffForHumans from one m
         ->and(DateHelper::relativeAge(now()->subMinute()))->toBe('1 minute ago')
         ->and(DateHelper::relativeAge(now()->subHours(2)))->toBe('2 hours ago');
 });
+
+test('formatDuration formats seconds as m:ss or h:mm:ss', function (int $seconds, string $expected) {
+    expect(DateHelper::formatDuration($seconds))->toBe($expected);
+})->with([
+    'zero seconds' => [0, '0:00'],
+    'under a minute' => [59, '0:59'],
+    'one minute' => [60, '1:00'],
+    'under an hour' => [3599, '59:59'],
+    'one hour' => [3600, '1:00:00'],
+]);

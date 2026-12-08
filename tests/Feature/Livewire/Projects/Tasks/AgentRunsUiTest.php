@@ -12,6 +12,7 @@ use App\Models\CompanionJob;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\User;
+use App\Support\DateHelper;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -588,3 +589,92 @@ it('shows worktree file paths relative to the run and strips local file links fr
         ->assertDontSee('/home/someone/')
         ->assertDontSee('file://');
 });
+
+it('shows exact fixed duration in the header for finished and cancelled runs', function () {
+    $this->freezeSecond();
+
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+    $device = makeReadyDevice($user, $project);
+
+    $startedAt = now()->subSeconds(55);
+    $finishedAt = now();
+
+    $completedRun = AgentRun::factory()->for($user)->for($device)->for($project)->for($task)->create([
+        'status' => AgentRunStatus::Completed,
+        'stop_reason' => 'end_turn',
+        'started_at' => $startedAt,
+        'finished_at' => $finishedAt,
+    ]);
+
+    Livewire::actingAs($user)
+        ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $completedRun])
+        ->assertSee('Ran for 0:55')
+        ->assertSeeHtml('data-test="run-fixed-duration"')
+        ->assertDontSeeHtml('data-test="run-live-timer"')
+        ->assertSee('Run initiated at '.$startedAt->format('H:i:s \U\T\C'));
+
+    $cancelledStart = now()->subSeconds(125);
+    $cancelledRun = AgentRun::factory()->for($user)->for($device)->for($project)->for($task)->create([
+        'status' => AgentRunStatus::Cancelled,
+        'started_at' => $cancelledStart,
+        'finished_at' => $finishedAt,
+    ]);
+
+    Livewire::actingAs($user)
+        ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $cancelledRun])
+        ->assertSee('Ran for 2:05')
+        ->assertSeeHtml('data-test="run-fixed-duration"')
+        ->assertDontSeeHtml('data-test="run-live-timer"');
+});
+
+it('shows a live elapsed timer for active started runs and a clear queued label when not started', function () {
+    $this->freezeSecond();
+
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+    $device = makeReadyDevice($user, $project);
+
+    $startedAt = now()->subSeconds(12);
+    $activeRun = AgentRun::factory()->for($user)->for($device)->for($project)->for($task)->running()->create([
+        'started_at' => $startedAt,
+    ]);
+
+    Livewire::actingAs($user)
+        ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $activeRun])
+        ->assertSeeHtml('data-test="run-live-timer"')
+        ->assertSeeHtml('startedAtMs: '.$startedAt->getTimestampMs())
+        ->assertSeeHtml('setInterval')
+        ->assertSee('Running for')
+        ->assertSee('0:12')
+        ->assertDontSeeHtml('data-test="run-fixed-duration"')
+        ->assertDontSee('Ran for')
+        ->assertSee('Run initiated at '.$startedAt->format('H:i:s \U\T\C'));
+
+    $queuedRun = AgentRun::factory()->for($user)->for($device)->for($project)->for($task)->create([
+        'status' => AgentRunStatus::Pending,
+        'started_at' => null,
+        'finished_at' => null,
+    ]);
+
+    Livewire::actingAs($user)
+        ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $queuedRun])
+        ->assertSeeHtml('data-test="run-queued-time"')
+        ->assertSee('Queued')
+        ->assertSee('Not started yet')
+        ->assertDontSeeHtml('data-test="run-live-timer"')
+        ->assertDontSeeHtml('data-test="run-fixed-duration"')
+        ->assertDontSee('Ran for');
+});
+
+it('formats run durations via DateHelper::formatDuration across boundary values', function (int $seconds, string $expected) {
+    expect(DateHelper::formatDuration($seconds))->toBe($expected);
+})->with([
+    '0 s' => [0, '0:00'],
+    '59 s' => [59, '0:59'],
+    '60 s' => [60, '1:00'],
+    '3599 s' => [3599, '59:59'],
+    '3600 s' => [3600, '1:00:00'],
+]);
