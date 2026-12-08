@@ -309,6 +309,9 @@ export default function createAskStream() {
                 })
                 .listen('.ask.permission.decided', (payload) => {
                     this.handlePermissionDecidedEvent(payload);
+                })
+                .listen('.ask.message.finished', (payload) => {
+                    this.handleMessageFinishedEvent(payload);
                 });
         },
 
@@ -410,6 +413,14 @@ export default function createAskStream() {
                 ...this.decidedPermissions,
                 [permissionId]: status,
             };
+
+            this.refreshFromServer();
+        },
+
+        handleMessageFinishedEvent(payload) {
+            if (! this.isEventForActivePendingMessage(payload)) {
+                return;
+            }
 
             this.refreshFromServer();
         },

@@ -351,7 +351,8 @@ test('pending reply renders streaming attributes and toggles wire:poll based on 
 
     $component->set('echoConnected', true)
         ->assertSet('echoConnected', true)
-        ->assertDontSeeHtml('wire:poll')
+        ->assertSeeHtml('wire:poll.10s')
+        ->assertDontSeeHtml('wire:poll.2s')
         ->assertSeeHtml('data-pending-message-ids="'.$pending->id.'"')
         ->assertSee('Thinking');
 
@@ -362,6 +363,7 @@ test('pending reply renders streaming attributes and toggles wire:poll based on 
     $pending->markCompleted('Complete answer.', 'gpt-5');
 
     $component->call('$refresh')
+        ->assertSet('hasPendingReply', false)
         ->assertDontSeeHtml('wire:poll')
         ->assertSeeHtml('data-pending-message-ids=""')
         ->assertSeeHtml('data-pending-sequences="{}"')

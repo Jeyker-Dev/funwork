@@ -7,6 +7,7 @@ use App\Enums\AgentPermissionStatus;
 use App\Enums\AiMessageStatus;
 use App\Enums\CompanionJobStatus;
 use App\Enums\CompanionJobType;
+use App\Events\AskMessageFinished;
 use App\Exceptions\Companion\AskMessageAlreadyFinishedException;
 use App\Models\AiMessage;
 use App\Models\AiMessagePermission;
@@ -87,6 +88,18 @@ class FinishCompanionAskAction
             $message->conversation->touch();
 
             $this->finalizeAskJobs($device, $message, $input->status, $input->failureReason);
+
+            $conversationId = (int) $message->ai_conversation_id;
+            $finishedMessageId = (int) $message->id;
+            $finalStatus = $attributes['status']->value;
+
+            DB::afterCommit(static function () use ($conversationId, $finishedMessageId, $finalStatus): void {
+                AskMessageFinished::dispatch(
+                    $conversationId,
+                    $finishedMessageId,
+                    $finalStatus,
+                );
+            });
 
             return $message->refresh();
         });

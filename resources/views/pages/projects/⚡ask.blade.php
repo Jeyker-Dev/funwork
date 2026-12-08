@@ -1045,7 +1045,7 @@ class extends Component
     data-conversation-id="{{ $this->conversationId ?? '' }}"
     data-pending-message-ids="{{ $this->pendingAssistantMessages->pluck('id')->implode(',') }}"
     data-pending-sequences="{{ json_encode((object) $this->pendingAssistantMessages->mapWithKeys(fn (\App\Models\AiMessage $message): array => [(string) $message->id => (int) $message->last_chunk_sequence])->all()) }}"
-    @if ($this->hasPendingReply && ! $this->echoConnected) wire:poll.2s @endif
+    @if ($this->hasPendingReply) wire:poll.{{ $this->echoConnected ? '10s' : '2s' }} @endif
     class="max-w-7xl mx-auto w-full min-w-0 py-1 sm:py-2"
 >
     <div class="flex flex-col lg:flex-row gap-5 min-w-0 lg:h-[calc(100vh-8.5rem)]">
