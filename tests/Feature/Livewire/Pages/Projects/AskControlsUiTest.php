@@ -369,3 +369,146 @@ it('locks decided ask approval cards in the UI and rejects a second decision on 
     expect($permission->fresh()->status)->toBe(AgentPermissionStatus::Allowed);
     Event::assertDispatchedTimes(AskPermissionDecided::class, 1);
 });
+
+it('renders Expired without enabled buttons for an expired pending permission and rejects late decisions', function () {
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'MacBook-Pro',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+    ]);
+
+    $conversation = AiConversation::factory()->create([
+        'user_id' => $owner->id,
+        'project_id' => $project->id,
+        'companion_device_id' => $device->id,
+    ]);
+
+    AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::User,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'Run tests',
+    ]);
+
+    $pending = AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'companion_device_id' => $device->id,
+        'role' => AiMessageRole::Assistant,
+        'status' => AiMessageStatus::Pending,
+        'content' => '',
+        'device_label' => 'MacBook-Pro',
+    ]);
+
+    $expiredPermission = AiMessagePermission::factory()->for($pending, 'aiMessage')->expired()->create([
+        'acp_request_id' => 'tc-expired-1',
+        'title' => 'php artisan test --compact',
+        'kind' => 'execute',
+    ]);
+
+    $component = Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
+        ->assertSee('Expired')
+        ->assertDontSee('Auto-deny in')
+        ->assertDontSeeHtml('data-test="allow-ask-permission-'.$expiredPermission->id.'"')
+        ->assertDontSeeHtml('data-test="deny-ask-permission-'.$expiredPermission->id.'"');
+
+    $cardHtml = view('components.projects.ask.permission-card', [
+        'permission' => $expiredPermission,
+        'deviceName' => 'MacBook-Pro',
+        'isOwner' => true,
+    ])->render();
+
+    expect($cardHtml)
+        ->toContain('data-test="ask-permission-expired-'.$expiredPermission->id.'"')
+        ->toContain('Expired')
+        ->not->toContain('Auto-deny in')
+        ->toMatch('/<button[^>]*disabled[^>]*data-test="deny-ask-permission-'.$expiredPermission->id.'"|<button[^>]*data-test="deny-ask-permission-'.$expiredPermission->id.'"[^>]*disabled/')
+        ->toMatch('/<button[^>]*disabled[^>]*data-test="allow-ask-permission-'.$expiredPermission->id.'"|<button[^>]*data-test="allow-ask-permission-'.$expiredPermission->id.'"[^>]*disabled/');
+
+    $component->call('approvePermission', $expiredPermission->id)
+        ->assertHasErrors(['permission']);
+
+    $component->call('denyPermission', $expiredPermission->id)
+        ->assertHasErrors(['permission']);
+
+    expect($expiredPermission->fresh()->status)->toBe(AgentPermissionStatus::Expired);
+});
+
+it('renders countdown, refresh-once expiry guard, and enabled buttons for active pending permissions while preserving decided state', function () {
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'MacBook-Pro',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+    ]);
+
+    $conversation = AiConversation::factory()->create([
+        'user_id' => $owner->id,
+        'project_id' => $project->id,
+        'companion_device_id' => $device->id,
+    ]);
+
+    AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::User,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'Run tests',
+    ]);
+
+    $pending = AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'companion_device_id' => $device->id,
+        'role' => AiMessageRole::Assistant,
+        'status' => AiMessageStatus::Pending,
+        'content' => '',
+        'device_label' => 'MacBook-Pro',
+    ]);
+
+    $activePermission = AiMessagePermission::factory()->for($pending, 'aiMessage')->create([
+        'acp_request_id' => 'tc-active-1',
+        'title' => 'php artisan test --compact',
+        'kind' => 'execute',
+        'expires_at' => now()->addMinutes(4),
+    ]);
+
+    $decidedAllowed = AiMessagePermission::factory()->for($pending, 'aiMessage')->create([
+        'acp_request_id' => 'tc-decided-1',
+        'title' => 'git status',
+        'kind' => 'execute',
+        'status' => AgentPermissionStatus::Allowed,
+        'chosen_option_id' => 'allow',
+        'decided_by' => $owner->id,
+        'decided_at' => now()->subMinute(),
+    ]);
+
+    $decidedDenied = AiMessagePermission::factory()->for($pending, 'aiMessage')->expired()->create([
+        'acp_request_id' => 'tc-decided-2',
+        'title' => 'rm -rf tmp',
+        'kind' => 'execute',
+        'status' => AgentPermissionStatus::Denied,
+        'chosen_option_id' => 'deny',
+        'decided_by' => $owner->id,
+        'decided_at' => now()->subMinutes(2),
+    ]);
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
+        ->assertSee('Auto-deny in')
+        ->assertSeeHtml('data-test="ask-permission-countdown-'.$activePermission->id.'"')
+        ->assertSeeHtml('data-test="ask-permission-expired-'.$activePermission->id.'"')
+        ->assertSeeHtml('expiredRefreshTriggered')
+        ->assertSeeHtml('$wire.$refresh()')
+        ->assertSeeHtml('isPermissionLocked('.$activePermission->id.') || isExpired()')
+        ->assertSeeHtml('data-test="allow-ask-permission-'.$activePermission->id.'"')
+        ->assertSeeHtml('data-test="deny-ask-permission-'.$activePermission->id.'"')
+        ->assertDontSeeHtml('disabled="disabled" data-test="allow-ask-permission-'.$activePermission->id.'"')
+        ->assertSee('Allowed')
+        ->assertSee('Denied')
+        ->assertDontSeeHtml('data-test="allow-ask-permission-'.$decidedAllowed->id.'"')
+        ->assertDontSeeHtml('data-test="deny-ask-permission-'.$decidedDenied->id.'"');
+});

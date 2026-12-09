@@ -7,6 +7,7 @@
 @php
     $isMcp = $permission->isMcpRequest();
     $expiresTimestamp = $permission->expires_at->timestamp;
+    $isInitiallyExpired = $permission->isExpired();
     $allowOptionId = $permission->allowOptionId();
     $rejectOptionId = $permission->rejectOptionId();
 @endphp
@@ -18,17 +19,49 @@
         copiedCommand: false,
         expiresAt: {{ $expiresTimestamp }},
         nowSeconds: Math.floor(Date.now() / 1000),
+        expiredRefreshTriggered: false,
         timer: null,
         init() {
-            this.timer = setInterval(() => {
-                this.nowSeconds = Math.floor(Date.now() / 1000);
-            }, 1000);
+            this.handleExpiration();
+            if (! this.isExpired()) {
+                this.timer = setInterval(() => {
+                    this.nowSeconds = Math.floor(Date.now() / 1000);
+                    this.handleExpiration();
+                }, 1000);
+            }
         },
         destroy() {
-            if (this.timer) clearInterval(this.timer);
+            if (this.timer) {
+                clearInterval(this.timer);
+                this.timer = null;
+            }
+        },
+        remainingSeconds() {
+            return Math.max(0, this.expiresAt - this.nowSeconds);
+        },
+        isExpired() {
+            return this.remainingSeconds() === 0;
+        },
+        handleExpiration() {
+            if (! this.isExpired()) {
+                return;
+            }
+            if (this.timer) {
+                clearInterval(this.timer);
+                this.timer = null;
+            }
+            if (typeof this.isPermissionDecided === 'function' && this.isPermissionDecided({{ $permission->id }})) {
+                return;
+            }
+            if (! this.expiredRefreshTriggered) {
+                this.expiredRefreshTriggered = true;
+                if (this.$wire && typeof this.$wire.$refresh === 'function') {
+                    this.$wire.$refresh();
+                }
+            }
         },
         remainingText() {
-            const remaining = Math.max(0, this.expiresAt - this.nowSeconds);
+            const remaining = this.remainingSeconds();
             if (remaining === 0) return '00:00';
             const mins = String(Math.floor(remaining / 60)).padStart(2, '0');
             const secs = String(remaining % 60).padStart(2, '0');
@@ -57,13 +90,23 @@
             </h3>
         </div>
 
+        @if (! $isInitiallyExpired)
+            <span
+                x-show="! isPermissionDecided({{ $permission->id }}) && ! isExpired()"
+                data-test="ask-permission-status-pending-{{ $permission->id }}"
+                class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-[11px] font-semibold"
+            >
+                <span class="size-1.5 rounded-full bg-amber-500" aria-hidden="true"></span>
+                {{ __('Awaiting approval') }}
+            </span>
+        @endif
         <span
-            x-show="! isPermissionDecided({{ $permission->id }})"
-            data-test="ask-permission-status-pending-{{ $permission->id }}"
-            class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-[11px] font-semibold"
+            x-show="! isPermissionDecided({{ $permission->id }}) && isExpired()"
+            @if (! $isInitiallyExpired) x-cloak @endif
+            data-test="ask-permission-status-expired-{{ $permission->id }}"
+            class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold {{ \App\Enums\AgentPermissionStatus::Expired->badgeClasses() }}"
         >
-            <span class="size-1.5 rounded-full bg-amber-500" aria-hidden="true"></span>
-            {{ __('Awaiting approval') }}
+            {{ __(\App\Enums\AgentPermissionStatus::Expired->label()) }}
         </span>
         <span
             x-show="decidedPermissionStatus({{ $permission->id }}) === '{{ \App\Enums\AgentPermissionStatus::Allowed->value }}'"
@@ -103,14 +146,29 @@
             <span class="break-words">{{ __('Runs in your linked repository on :device', ['device' => $deviceName]) }}</span>
         </span>
 
-        <span x-show="! isPermissionDecided({{ $permission->id }})" class="inline-flex items-center gap-1.5 font-medium tabular-nums shrink-0">
-            <flux:icon.clock variant="micro" class="size-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
-            <span>
-                {{ __('Auto-deny in') }}
-                <span class="text-amber-700 dark:text-amber-300 font-semibold" x-text="remainingText()">
-                    {{ gmdate('i:s', (int) max(0, now()->diffInSeconds($permission->expires_at, false))) }}
+        @if (! $isInitiallyExpired)
+            <span
+                x-show="! isPermissionDecided({{ $permission->id }}) && ! isExpired()"
+                data-test="ask-permission-countdown-{{ $permission->id }}"
+                class="inline-flex items-center gap-1.5 font-medium tabular-nums shrink-0"
+            >
+                <flux:icon.clock variant="micro" class="size-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
+                <span>
+                    {{ __('Auto-deny in') }}
+                    <span class="text-amber-700 dark:text-amber-300 font-semibold" x-text="remainingText()">
+                        {{ gmdate('i:s', (int) max(0, now()->diffInSeconds($permission->expires_at, false))) }}
+                    </span>
                 </span>
             </span>
+        @endif
+        <span
+            x-show="! isPermissionDecided({{ $permission->id }}) && isExpired()"
+            @if (! $isInitiallyExpired) x-cloak @endif
+            data-test="ask-permission-expired-{{ $permission->id }}"
+            class="inline-flex items-center gap-1.5 font-medium text-ink-subtle shrink-0"
+        >
+            <flux:icon.clock variant="micro" class="size-4 text-ink-subtle shrink-0" aria-hidden="true" />
+            <span>{{ __('Expired') }}</span>
         </span>
     </div>
 
@@ -122,7 +180,8 @@
                     size="sm"
                     variant="ghost"
                     x-on:click="submitPermissionDecision({{ $permission->id }}, false)"
-                    x-bind:disabled="isPermissionLocked({{ $permission->id }})"
+                    x-bind:disabled="isPermissionLocked({{ $permission->id }}) || isExpired()"
+                    :disabled="$isInitiallyExpired"
                     data-test="deny-ask-permission-{{ $permission->id }}"
                     class="max-md:min-h-11"
                 >
@@ -136,7 +195,8 @@
                     size="sm"
                     variant="primary"
                     x-on:click="submitPermissionDecision({{ $permission->id }}, true)"
-                    x-bind:disabled="isPermissionLocked({{ $permission->id }})"
+                    x-bind:disabled="isPermissionLocked({{ $permission->id }}) || isExpired()"
+                    :disabled="$isInitiallyExpired"
                     data-test="allow-ask-permission-{{ $permission->id }}"
                     class="max-md:min-h-11"
                 >
