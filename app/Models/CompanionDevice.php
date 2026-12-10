@@ -245,10 +245,16 @@ class CompanionDevice extends Model
 
         foreach ($agents as $agent) {
             $agentName = $agent['name'];
-            $storedAgents[] = [
+            $storedAgent = [
                 'name' => $agentName,
                 'version' => $agent['version'],
             ];
+
+            if (array_key_exists('capabilities', $agent)) {
+                $storedAgent['capabilities'] = $agent['capabilities'];
+            }
+
+            $storedAgents[] = $storedAgent;
 
             $hasModels = (bool) ($agent['has_models'] ?? array_key_exists('models', $agent));
             $hasCurrentModelId = (bool) ($agent['has_current_model_id'] ?? array_key_exists('current_model_id', $agent));

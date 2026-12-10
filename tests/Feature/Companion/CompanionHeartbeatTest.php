@@ -65,10 +65,14 @@ it('rejects invalid heartbeat payloads including unknown agent CLI names and dup
         ->assertJsonValidationErrors($errorKey);
 })->with([
     'missing version' => [['agents' => []], 'companion_version'],
-    'unknown agent name' => [[
+    'invalid agent name format' => [[
         'companion_version' => '0.1.0',
-        'agents' => [['name' => 'cursor', 'version' => '1.0.0']],
+        'agents' => [['name' => 'Claude Code', 'version' => '1.0.0']],
     ], 'agents.0.name'],
+    'unknown agent capability' => [[
+        'companion_version' => '0.1.0',
+        'agents' => [['name' => 'claude-code', 'version' => '1.0.0', 'capabilities' => ['shell']]],
+    ], 'agents.0.capabilities.0'],
     'missing agent version' => [[
         'companion_version' => '0.1.0',
         'agents' => [['name' => 'claude-code']],
@@ -335,4 +339,28 @@ it('caps reported models per agent and drops malformed or unknown model entries 
         ->and($stored[0])->toBe(['id' => 'gemini-4-neon-low', 'name' => 'Gemini 4 Neon (Low)'])
         ->and($stored[1])->toBe(['id' => 'model-1', 'name' => 'Model 1'])
         ->and($device->fresh()->defaultAgentModelId(CompanionAgentCli::Antigravity))->toBeNull();
+});
+
+it('stores agent CLIs unknown to the server together with their declared capabilities', function () {
+    $user = User::factory()->create();
+    $plainToken = CompanionDevice::generatePlainTextToken();
+    $device = CompanionDevice::factory()
+        ->for($user)
+        ->withPlainTextToken($plainToken)
+        ->create(['agents' => null]);
+
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson(route('companion.heartbeat'), [
+            'companion_version' => '0.2.0',
+            'agents' => [
+                ['name' => 'opencode', 'version' => '1.2.0', 'capabilities' => ['ask', 'ask']],
+                ['name' => 'codex', 'version' => '0.4.1'],
+            ],
+        ])
+        ->assertSuccessful();
+
+    expect($device->fresh()->agents)->toBe([
+        ['name' => 'opencode', 'version' => '1.2.0', 'capabilities' => ['ask']],
+        ['name' => 'codex', 'version' => '0.4.1'],
+    ]);
 });

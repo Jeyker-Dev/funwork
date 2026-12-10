@@ -18,10 +18,20 @@ readonly class CompanionHeartbeatData
 
     public const int MAX_MODEL_NAME_LENGTH = 120;
 
+    public const string AGENT_NAME_PATTERN = '/^[a-z0-9][a-z0-9-]{0,31}$/';
+
+    public const int MAX_AGENT_CAPABILITIES = 4;
+
+    /**
+     * @var list<string>
+     */
+    public const array KNOWN_AGENT_CAPABILITIES = ['ask'];
+
     /**
      * @param  list<array{
      *     name: string,
      *     version: string,
+     *     capabilities?: list<string>,
      *     has_models?: bool,
      *     models?: list<array{id: string, name: string}>,
      *     has_current_model_id?: bool,

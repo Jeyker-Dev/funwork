@@ -3,7 +3,6 @@
 namespace App\Http\Requests\Companion;
 
 use App\Data\Companion\CompanionHeartbeatData;
-use App\Enums\CompanionAgentCli;
 use App\Support\AgentModelCatalog;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -24,8 +23,10 @@ class CompanionHeartbeatRequest extends FormRequest
             'companion_version' => ['required', 'string', 'max:'.CompanionHeartbeatData::MAX_VERSION_LENGTH],
             'agents' => ['nullable', 'array', 'max:'.CompanionHeartbeatData::MAX_AGENTS_COUNT],
             'agents.*' => ['required', 'array'],
-            'agents.*.name' => ['required', 'string', 'distinct', Rule::enum(CompanionAgentCli::class)],
+            'agents.*.name' => ['required', 'string', 'distinct', 'regex:'.CompanionHeartbeatData::AGENT_NAME_PATTERN],
             'agents.*.version' => ['required', 'string', 'max:'.CompanionHeartbeatData::MAX_AGENT_VERSION_LENGTH],
+            'agents.*.capabilities' => ['sometimes', 'nullable', 'array', 'max:'.CompanionHeartbeatData::MAX_AGENT_CAPABILITIES],
+            'agents.*.capabilities.*' => ['string', Rule::in(CompanionHeartbeatData::KNOWN_AGENT_CAPABILITIES)],
             'agents.*.models' => ['sometimes', 'nullable', 'array'],
             'agents.*.current_model_id' => ['sometimes', 'nullable'],
             'linked_project_ids' => ['nullable', 'array', 'max:'.CompanionHeartbeatData::MAX_LINKED_PROJECT_IDS],
@@ -41,7 +42,9 @@ class CompanionHeartbeatRequest extends FormRequest
         return [
             'companion_version.required' => 'The companion version is required for heartbeat updates.',
             'agents.max' => 'Too many agent CLIs were reported.',
-            'agents.*.name.enum' => 'Unsupported agent CLI name.',
+            'agents.*.name.regex' => 'Agent CLI names must be lowercase letters, digits and hyphens.',
+            'agents.*.capabilities.array' => 'Agent capabilities must be a list.',
+            'agents.*.capabilities.*.in' => 'Unsupported agent capability.',
             'agents.*.name.distinct' => 'Duplicate agent CLI entries are not allowed.',
             'agents.*.version.required' => 'Each detected agent CLI must include a version.',
             'linked_project_ids.array' => 'Linked project IDs must be an array of integers.',
@@ -71,6 +74,10 @@ class CompanionHeartbeatRequest extends FormRequest
                     'name' => $agent['name'],
                     'version' => trim($agent['version']),
                 ];
+
+                if (array_key_exists('capabilities', $agent) && is_array($agent['capabilities'])) {
+                    $entry['capabilities'] = array_values(array_unique($agent['capabilities']));
+                }
 
                 if (array_key_exists('models', $agent) && is_array($agent['models'])) {
                     $entry['has_models'] = true;
