@@ -24,7 +24,7 @@ services:
     # the app container serves. These workers would otherwise report unhealthy.
     queue:
         <<: *app
-        command: ['php', 'artisan', 'queue:work', '--tries=3', '--max-time=3600']
+        command: ['php', 'artisan', 'queue:work', '--tries=3', '--max-time=3600', '--sleep=1']
         healthcheck:
             disable: true
 
