@@ -347,7 +347,8 @@ test('pending reply renders streaming attributes and toggles wire:poll based on 
         ->assertSeeHtml('data-pending-sequences="'.$expectedSequences.'"')
         ->assertSeeHtml('data-test="ask-streamed-text-'.$pending->id.'"')
         ->assertSee('Starting answer...')
-        ->assertSee('Thinking');
+        ->assertSee('Thinking')
+        ->assertSeeHtml('x-show="isPendingMessage('.$pending->id.')"');
 
     $component->set('echoConnected', true)
         ->assertSet('echoConnected', true)

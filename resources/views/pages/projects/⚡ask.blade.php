@@ -1274,7 +1274,7 @@ class extends Component
                                                 </div>
                                             @endforeach
 
-                                            <div role="status" class="inline-flex items-center gap-2.5 py-2 text-sm text-ink-muted">
+                                            <div role="status" x-show="isPendingMessage({{ $message->id }})" class="inline-flex items-center gap-2.5 py-2 text-sm text-ink-muted">
                                                 <span class="inline-flex items-center gap-1" aria-hidden="true">
                                                     <span class="size-1.5 rounded-full bg-brand animate-bounce motion-reduce:animate-none"></span>
                                                     <span class="size-1.5 rounded-full bg-brand animate-bounce [animation-delay:150ms] motion-reduce:animate-none"></span>

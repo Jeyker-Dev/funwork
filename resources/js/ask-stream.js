@@ -422,6 +422,9 @@ export default function createAskStream() {
                 return;
             }
 
+            const messageId = Number(payload.messageId);
+
+            this.pendingMessageIds = this.pendingMessageIds.filter((id) => id !== messageId);
             this.refreshFromServer();
         },
 
