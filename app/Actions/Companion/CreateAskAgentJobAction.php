@@ -24,6 +24,7 @@ class CreateAskAgentJobAction
         CompanionDevice $device,
         AiMessage $assistantMessage,
         ?string $modelId = null,
+        ?string $agent = null,
     ): CompanionJob {
         ($this->ensureDeviceReady)($user, $device, $project);
 
@@ -50,6 +51,10 @@ class CreateAskAgentJobAction
 
         if ($modelId !== null) {
             $payload['model_id'] = $modelId;
+        }
+
+        if ($agent !== null) {
+            $payload['agent'] = $agent;
         }
 
         return CompanionJob::query()->create([

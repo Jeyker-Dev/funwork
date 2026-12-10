@@ -5,6 +5,7 @@ use App\Actions\AiConversations\SelectAiConversationModelAction;
 use App\Actions\AiConversations\SendAiMessageAction;
 use App\Actions\AiConversations\StartAiConversationAction;
 use App\Actions\AiConversations\SwitchAiConversationSourceAction;
+use App\Actions\Companion\CreateAskAgentJobAction;
 use App\Actions\Companion\StartAgentRunAction;
 use App\Console\Commands\ExpireAgentRunsCommand;
 use App\Enums\AgentKind;
@@ -89,6 +90,33 @@ it('creates a pending assistant message and an ids-only AskAgent job without dis
         ->and($job->status)->toBe(CompanionJobStatus::Pending)
         ->and($job->payload)->toBe(['ai_message_id' => $pendingReply->id])
         ->and($job->expires_at->equalTo(now()->addSeconds(CompanionJob::PENDING_TTL_SECONDS)))->toBeTrue();
+});
+
+it('sends the agent CLI in the AskAgent payload only when one is given', function () {
+    Queue::fake();
+    $this->freezeSecond();
+
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $device = makeReadyAskDevice($user, $project, 'Studio-Mac');
+
+    $conversation = app(StartAiConversationAction::class)($user, $project, $device);
+    $pendingReply = app(SendAiMessageAction::class)($conversation, $user, 'Which CLI answers?');
+
+    $job = app(CreateAskAgentJobAction::class)(
+        $user,
+        $project,
+        $device,
+        $pendingReply,
+        null,
+        'claude-code',
+    );
+
+    expect($job->payload)->toBe(['ai_message_id' => $pendingReply->id, 'agent' => 'claude-code']);
+
+    $withoutAgent = app(CreateAskAgentJobAction::class)($user, $project, $device, $pendingReply);
+
+    expect($withoutAgent->payload)->toBe(['ai_message_id' => $pendingReply->id]);
 });
 
 it('enforces device guards on start, switch, send, and retry with BusinessRuleExceptions', function () {
