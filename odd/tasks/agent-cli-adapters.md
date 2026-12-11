@@ -20,7 +20,7 @@ Branch: master (direct commits, per user preference). Delivery: ask-on-risk. Tes
 | T3 | S6, S7 | inline (investigation) | done: handshake, session/new, set_mode and a scratch write permission request all verified with `claude-agent-acp` 0.116.1-preview.3 on Claude Code 2.1.341 (see L8) | |
 | T4 | S5, S6, S7 | inline in the companion repo (`~/Work/keystone-companion`, branch `feat/claude-code-acp-runner`) | done on the companion side: profile per agent, optional `agent` in the ask payload, `default` mode, fake-adapter tests. Not deployed; the server does not send `agent` yet (see L11) | a9a4753 (companion, not pushed) |
 | T5 | S3, S5, S7 | inline | partial: `CreateAskAgentJobAction` takes an optional `$agent` and sends it only when given; no UI or conversation change yet (option 2, no migration); S7 source selection still open | |
-| T6 | S3, S5, S7 | inline (Antigravity) | done on funwork (uncommitted): migration `companion_agent`, ask-capability gate (rule A), per-CLI source list, forwarded `$agent`; full suite 1278 passed, 2 skipped; Pint passed (L15, L16) | |
+| T6 | S3, S5, S7 | inline (Antigravity) | done: migration `companion_agent`, ask-capability gate (rule A), per-CLI source list, forwarded `$agent`; full suite 1278 passed, 2 skipped; Pint passed (L15, L16) | a46b560 (pushed) |
 
 ## Log
 
