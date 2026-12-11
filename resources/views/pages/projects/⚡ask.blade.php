@@ -12,6 +12,7 @@ use App\Actions\AiConversations\StartAiConversationAction;
 use App\Actions\AiConversations\SwitchAiConversationSourceAction;
 use App\Actions\Companion\DecideAskPermissionAction;
 use App\Actions\Companion\EnsureDeviceReadyForProjectAction;
+use App\Enums\AgentKind;
 use App\Enums\AiMessageRole;
 use App\Enums\CompanionAgentCli;
 use App\Exceptions\BusinessRuleException;
@@ -123,18 +124,51 @@ class extends Component
     }
 
     /**
+     * @return \Illuminate\Support\Collection<int, array{key: string, device: CompanionDevice, agent: AgentKind, cli: CompanionAgentCli}>
+     */
+    #[Computed]
+    public function readySources(): \Illuminate\Support\Collection
+    {
+        $project = $this->project;
+        $entries = [];
+
+        foreach ($this->allOwnDevices as $device) {
+            if (! $device->isOnline() || ! $device->hasLinkedProject($project)) {
+                continue;
+            }
+
+            foreach (AgentKind::cases() as $agent) {
+                $cli = $agent->toCompanionAgentCli();
+
+                if (! $device->hasAskCapability($cli)) {
+                    continue;
+                }
+
+                $entries[] = [
+                    'key' => $this->deviceSourceKey($device->id, $agent),
+                    'device' => $device,
+                    'agent' => $agent,
+                    'cli' => $cli,
+                ];
+            }
+        }
+
+        return collect($entries);
+    }
+
+    /**
      * @return Collection<int, CompanionDevice>
      */
     #[Computed]
     public function readyDevices(): Collection
     {
-        $project = $this->project;
-
-        return $this->allOwnDevices
-            ->filter(static fn (CompanionDevice $device): bool => $device->isOnline()
-                && $device->hasLinkedProject($project)
-                && $device->hasDetectedAgent(CompanionAgentCli::Antigravity))
-            ->values();
+        return new Collection(
+            $this->readySources
+                ->pluck('device')
+                ->unique('id')
+                ->values()
+                ->all(),
+        );
     }
 
     /**
@@ -153,19 +187,25 @@ class extends Component
     #[Computed]
     public function hasAvailableSource(): bool
     {
-        return $this->availableConnections->isNotEmpty() || $this->readyDevices->isNotEmpty();
+        return $this->availableConnections->isNotEmpty() || $this->readySources->isNotEmpty();
     }
 
     #[Computed]
     public function activeDevice(): ?CompanionDevice
     {
-        if (! str_starts_with($this->selectedSource, 'device:')) {
+        $parsed = $this->parseDeviceSourceKey($this->selectedSource);
+
+        if ($parsed === null) {
             return null;
         }
 
-        $deviceId = (int) substr($this->selectedSource, strlen('device:'));
+        return $this->allOwnDevices->firstWhere('id', $parsed['deviceId']);
+    }
 
-        return $this->allOwnDevices->firstWhere('id', $deviceId);
+    #[Computed]
+    public function activeAgentKind(): ?AgentKind
+    {
+        return $this->parseDeviceSourceKey($this->selectedSource)['agent'] ?? null;
     }
 
     /**
@@ -184,8 +224,9 @@ class extends Component
     public function activeModelState(): array
     {
         $device = $this->activeDevice;
+        $agentKind = $this->activeAgentKind;
 
-        if (! $device instanceof CompanionDevice) {
+        if (! $device instanceof CompanionDevice || ! $agentKind instanceof AgentKind || ! $agentKind->supportsAskModels()) {
             return [
                 'available' => false,
                 'families' => [],
@@ -198,7 +239,8 @@ class extends Component
             ];
         }
 
-        $models = $device->agentModels(CompanionAgentCli::Antigravity);
+        $cli = $agentKind->toCompanionAgentCli();
+        $models = $device->agentModels($cli);
 
         if ($models === []) {
             return [
@@ -213,11 +255,11 @@ class extends Component
             ];
         }
 
-        $defaultModelId = $device->defaultAgentModelId(CompanionAgentCli::Antigravity);
+        $defaultModelId = $device->defaultAgentModelId($cli);
         $families = AgentModelCatalog::groupByFamily($models, $defaultModelId);
 
         $isStale = $this->selectedModelId !== null
-            && ! $device->hasAgentModel(CompanionAgentCli::Antigravity, $this->selectedModelId);
+            && ! $device->hasAgentModel($cli, $this->selectedModelId);
 
         $effectiveModelId = ! $isStale && $this->selectedModelId !== null
             ? $this->selectedModelId
@@ -267,16 +309,21 @@ class extends Component
     #[Computed]
     public function activeSourceSummary(): array
     {
-        if (str_starts_with($this->selectedSource, 'device:')) {
-            $deviceId = (int) substr($this->selectedSource, strlen('device:'));
-            $device = $this->allOwnDevices->firstWhere('id', $deviceId);
+        $parsedDevice = $this->parseDeviceSourceKey($this->selectedSource);
+
+        if ($parsedDevice !== null) {
+            $device = $this->allOwnDevices->firstWhere('id', $parsedDevice['deviceId']);
 
             if ($device instanceof CompanionDevice) {
-                $isReady = $this->readyDevices->contains(fn (CompanionDevice $ready): bool => $ready->id === $device->id);
+                $expectedKey = $this->deviceSourceKey($device->id, $parsedDevice['agent']);
+                $isReady = $this->readySources->contains(fn (array $entry): bool => $entry['key'] === $expectedKey);
 
                 return [
                     'kind' => 'device',
-                    'label' => __('Antigravity · :device', ['device' => $device->name]),
+                    'label' => __(':agent · :device', [
+                        'agent' => $parsedDevice['agent']->label(),
+                        'device' => $device->name,
+                    ]),
                     'isOnline' => $isReady,
                 ];
             }
@@ -330,7 +377,7 @@ class extends Component
         $conversation = AiConversation::query()
             ->where('user_id', Auth::id())
             ->where('project_id', $this->projectId)
-            ->find($this->conversationId, ['id', 'user_id', 'project_id', 'ai_connection_id', 'companion_device_id', 'agent_model_id', 'title', 'updated_at']);
+            ->find($this->conversationId, ['id', 'user_id', 'project_id', 'ai_connection_id', 'companion_device_id', 'companion_agent', 'agent_model_id', 'title', 'updated_at']);
 
         return $conversation;
     }
@@ -484,8 +531,8 @@ class extends Component
 
         try {
             if ($this->conversationId === null) {
-                if ($source instanceof CompanionDevice) {
-                    $ensureDeviceReady(Auth::user(), $source, $project);
+                if (is_array($source)) {
+                    $ensureDeviceReady(Auth::user(), $source['device'], $project, $source['agent']);
                 }
 
                 if ($this->selectedSource !== $sourceKey) {
@@ -493,13 +540,17 @@ class extends Component
                 }
 
                 $this->selectedSource = $sourceKey;
-                unset($this->activeSourceSummary, $this->activeDevice, $this->activeModelState);
+                unset($this->activeSourceSummary, $this->activeDevice, $this->activeAgentKind, $this->activeModelState);
 
                 return;
             }
 
             $conversation = $this->findConversationForProjectOrFail($this->conversationId);
-            $switchSource($conversation, Auth::user(), $source);
+            if (is_array($source)) {
+                $switchSource($conversation, Auth::user(), $source['device'], $source['agent']);
+            } else {
+                $switchSource($conversation, Auth::user(), $source);
+            }
             $this->clearComputedCaches();
             $this->syncSelectedSource();
         } catch (BusinessRuleException $exception) {
@@ -560,7 +611,11 @@ class extends Component
 
                 if (
                     $modelId !== null
-                    && (! $source instanceof CompanionDevice || ! $source->hasAgentModel(CompanionAgentCli::Antigravity, $modelId))
+                    && (
+                        ! is_array($source)
+                        || ! $source['agent']->supportsAskModels()
+                        || ! $source['device']->hasAgentModel($source['agent']->toCompanionAgentCli(), $modelId)
+                    )
                 ) {
                     throw InvalidAgentModelException::notAvailableOnDevice();
                 }
@@ -603,20 +658,26 @@ class extends Component
 
         try {
             if ($this->conversationId === null) {
-                $requestedModelId = $selectedSource instanceof CompanionDevice ? $this->selectedModelId : null;
+                $selectedDevice = is_array($selectedSource) ? $selectedSource['device'] : null;
+                $selectedAgent = is_array($selectedSource) ? $selectedSource['agent'] : AgentKind::Antigravity;
+                $requestedModelId = $selectedDevice instanceof CompanionDevice && $selectedAgent->supportsAskModels()
+                    ? $this->selectedModelId
+                    : null;
                 $fellBackFromStale = false;
 
                 if (
-                    $selectedSource instanceof CompanionDevice
+                    $selectedDevice instanceof CompanionDevice
                     && $requestedModelId !== null
-                    && ! $selectedSource->hasAgentModel(CompanionAgentCli::Antigravity, $requestedModelId)
+                    && ! $selectedDevice->hasAgentModel($selectedAgent->toCompanionAgentCli(), $requestedModelId)
                 ) {
                     $requestedModelId = null;
                     $fellBackFromStale = true;
                 }
 
-                $conversation = DB::transaction(function () use ($startConversation, $sendMessage, $project, $content, $selectedSource, $requestedModelId): AiConversation {
-                    $started = $startConversation(Auth::user(), $project, $selectedSource, $requestedModelId);
+                $conversationSource = $selectedDevice ?? $selectedSource;
+
+                $conversation = DB::transaction(function () use ($startConversation, $sendMessage, $project, $content, $conversationSource, $requestedModelId, $selectedAgent): AiConversation {
+                    $started = $startConversation(Auth::user(), $project, $conversationSource, $requestedModelId, $selectedAgent);
                     $sendMessage($started, Auth::user(), $content);
 
                     return $started;
@@ -626,8 +687,8 @@ class extends Component
                 $this->draft = '';
                 $this->clearComputedCaches();
                 $this->syncSelectedSource();
-                if ($fellBackFromStale && $selectedSource instanceof CompanionDevice) {
-                    $this->staleModelNotice = $this->staleModelFallbackMessage($selectedSource->name);
+                if ($fellBackFromStale && $selectedDevice instanceof CompanionDevice) {
+                    $this->staleModelNotice = $this->staleModelFallbackMessage($selectedDevice->name);
                 }
                 $this->syncBrowserUrl($conversation);
 
@@ -951,10 +1012,12 @@ class extends Component
             $this->latestFailedAssistantMessageId,
             $this->availableConnections,
             $this->allOwnDevices,
+            $this->readySources,
             $this->readyDevices,
             $this->unavailableDevices,
             $this->hasAvailableSource,
             $this->activeDevice,
+            $this->activeAgentKind,
             $this->activeModelState,
             $this->activeSourceSummary,
             $this->isProjectOwner,
@@ -967,8 +1030,9 @@ class extends Component
 
         if ($conversation instanceof AiConversation) {
             if ($conversation->companion_device_id !== null) {
-                $this->selectedSource = 'device:'.$conversation->companion_device_id;
-                $this->selectedModelId = $conversation->agent_model_id;
+                $agentKind = $conversation->companionAgentKind();
+                $this->selectedSource = $this->deviceSourceKey($conversation->companion_device_id, $agentKind);
+                $this->selectedModelId = $agentKind->supportsAskModels() ? $conversation->agent_model_id : null;
 
                 return;
             }
@@ -990,9 +1054,9 @@ class extends Component
             return;
         }
 
-        $firstDevice = $this->readyDevices->first();
-        if ($firstDevice instanceof CompanionDevice) {
-            $this->selectedSource = 'device:'.$firstDevice->id;
+        $firstSource = $this->readySources->first();
+        if (is_array($firstSource)) {
+            $this->selectedSource = $firstSource['key'];
 
             return;
         }
@@ -1007,15 +1071,22 @@ class extends Component
         ]);
     }
 
-    private function parseSourceKey(string $sourceKey): AiConnection|CompanionDevice|null
+    /**
+     * @return AiConnection|array{device: CompanionDevice, agent: AgentKind}|null
+     */
+    private function parseSourceKey(string $sourceKey): AiConnection|array|null
     {
-        if (str_starts_with($sourceKey, 'device:')) {
-            $deviceId = (int) substr($sourceKey, strlen('device:'));
+        $parsedDevice = $this->parseDeviceSourceKey($sourceKey);
 
-            return CompanionDevice::query()
+        if ($parsedDevice !== null) {
+            $device = CompanionDevice::query()
                 ->where('user_id', Auth::id())
                 ->whereNull('revoked_at')
-                ->find($deviceId);
+                ->find($parsedDevice['deviceId']);
+
+            return $device instanceof CompanionDevice
+                ? ['device' => $device, 'agent' => $parsedDevice['agent']]
+                : null;
         }
 
         if (str_starts_with($sourceKey, 'connection:')) {
@@ -1027,6 +1098,41 @@ class extends Component
         }
 
         return null;
+    }
+
+    /**
+     * @return array{deviceId: int, agent: AgentKind}|null
+     */
+    private function parseDeviceSourceKey(string $sourceKey): ?array
+    {
+        if (preg_match('/^device:(\d+)$/', $sourceKey, $matches) === 1) {
+            return [
+                'deviceId' => (int) $matches[1],
+                'agent' => AgentKind::Antigravity,
+            ];
+        }
+
+        if (preg_match('/^device:(\d+):([a-z0-9-]+)$/', $sourceKey, $matches) === 1) {
+            $agent = AgentKind::tryFrom($matches[2]);
+
+            if (! $agent instanceof AgentKind) {
+                return null;
+            }
+
+            return [
+                'deviceId' => (int) $matches[1],
+                'agent' => $agent,
+            ];
+        }
+
+        return null;
+    }
+
+    private function deviceSourceKey(int $deviceId, AgentKind $agent): string
+    {
+        return $agent === AgentKind::Antigravity
+            ? 'device:'.$deviceId
+            : 'device:'.$deviceId.':'.$agent->value;
     }
 
     private function syncBrowserUrl(?AiConversation $conversation): void
@@ -1485,7 +1591,7 @@ class extends Component
                                         @include('components.projects.ask.source-selector', [
                                             'sourceSummary' => $this->activeSourceSummary,
                                             'selectedSource' => $this->selectedSource,
-                                            'readyDevices' => $this->readyDevices,
+                                            'readySources' => $this->readySources,
                                             'unavailableDevices' => $this->unavailableDevices,
                                             'availableConnections' => $this->availableConnections,
                                             'project' => $this->project,

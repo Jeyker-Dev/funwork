@@ -34,7 +34,7 @@ class EnsureDeviceReadyForProjectAction
             throw ProjectNotLinkedToDeviceException::make();
         }
 
-        if (! $device->hasDetectedAgent($agent->toCompanionAgentCli())) {
+        if (! $device->hasAskCapability($agent->toCompanionAgentCli())) {
             throw CompanionAgentMissingException::forAgent($agent);
         }
     }

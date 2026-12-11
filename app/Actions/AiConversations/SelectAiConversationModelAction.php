@@ -2,7 +2,6 @@
 
 namespace App\Actions\AiConversations;
 
-use App\Enums\CompanionAgentCli;
 use App\Exceptions\AiConversations\AiReplyPendingException;
 use App\Exceptions\Companion\InvalidAgentModelException;
 use App\Models\AiConversation;
@@ -24,9 +23,14 @@ class SelectAiConversationModelAction
         }
 
         if ($modelId !== null) {
+            $agentKind = $conversation->companionAgentKind();
             $device = $conversation->companionDevice;
 
-            if (! $device instanceof CompanionDevice || ! $device->hasAgentModel(CompanionAgentCli::Antigravity, $modelId)) {
+            if (
+                ! $agentKind->supportsAskModels()
+                || ! $device instanceof CompanionDevice
+                || ! $device->hasAgentModel($agentKind->toCompanionAgentCli(), $modelId)
+            ) {
                 throw InvalidAgentModelException::notAvailableOnDevice();
             }
         }

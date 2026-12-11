@@ -2,6 +2,7 @@
 
 namespace App\Actions\Companion;
 
+use App\Enums\AgentKind;
 use App\Enums\AiMessageStatus;
 use App\Enums\CompanionJobStatus;
 use App\Enums\CompanionJobType;
@@ -26,14 +27,16 @@ class CreateAskAgentJobAction
         ?string $modelId = null,
         ?string $agent = null,
     ): CompanionJob {
-        ($this->ensureDeviceReady)($user, $device, $project);
+        $agentKind = $agent !== null ? AgentKind::from($agent) : AgentKind::Antigravity;
+
+        ($this->ensureDeviceReady)($user, $device, $project, $agentKind);
 
         $lockedDevice = CompanionDevice::query()
             ->whereKey($device->id)
             ->lockForUpdate()
             ->firstOrFail();
 
-        ($this->ensureDeviceReady)($user, $lockedDevice, $project);
+        ($this->ensureDeviceReady)($user, $lockedDevice, $project, $agentKind);
 
         $hasActiveAsk = AiMessage::query()
             ->where('companion_device_id', $lockedDevice->id)

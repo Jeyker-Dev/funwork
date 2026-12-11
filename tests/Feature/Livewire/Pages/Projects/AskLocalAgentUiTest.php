@@ -380,3 +380,113 @@ it('displays formatted model header label and collapsed owner-only timing detail
         ->assertSee('Answer')
         ->assertSee('15.40 s');
 });
+
+it('does not list a Claude Code entry without the ask capability as an Ask source', function () {
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+
+    CompanionDevice::factory()->for($owner)->create([
+        'name' => 'Claude-Only-No-Ask',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::ClaudeCode->value, 'version' => '2.1.341'],
+        ],
+    ]);
+
+    CompanionDevice::factory()->for($owner)->create([
+        'name' => 'Claude-Empty-Caps',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::ClaudeCode->value, 'version' => '2.1.341', 'capabilities' => []],
+        ],
+    ]);
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project])
+        ->assertDontSee('Claude Code · Claude-Only-No-Ask')
+        ->assertDontSee('Claude Code · Claude-Empty-Caps')
+        ->assertDontSeeHtml("selectSource('device:");
+});
+
+it('lists a Claude Code entry with the ask capability under its own key and hides the model selector', function () {
+    Queue::fake();
+
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'Dev-Laptop',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20'],
+            ['name' => CompanionAgentCli::ClaudeCode->value, 'version' => '2.1.341', 'capabilities' => ['ask']],
+        ],
+        'agent_models' => [
+            CompanionAgentCli::Antigravity->value => [
+                'current_model_id' => 'gemini-4-neon-high',
+                'models' => [
+                    ['id' => 'gemini-4-neon-high', 'name' => 'Gemini 4 Neon (High)'],
+                ],
+            ],
+        ],
+    ]);
+
+    $claudeKey = 'device:'.$device->id.':'.CompanionAgentCli::ClaudeCode->value;
+
+    $component = Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project])
+        ->assertSee('Antigravity · Dev-Laptop')
+        ->assertSee('Claude Code · Dev-Laptop')
+        ->assertSeeHtml("selectSource('device:{$device->id}')")
+        ->assertSeeHtml("selectSource('{$claudeKey}')")
+        ->assertSeeHtml('data-test="ask-model-selector"')
+        ->call('selectSource', $claudeKey)
+        ->assertHasNoErrors()
+        ->assertSet('selectedSource', $claudeKey)
+        ->assertDontSeeHtml('data-test="ask-model-selector"');
+
+    $component->set('draft', 'Which CLI answers this?')
+        ->call('sendMessage')
+        ->assertHasNoErrors();
+
+    $conversation = AiConversation::query()->where('user_id', $owner->id)->firstOrFail();
+    $pending = $conversation->messages()->where('status', AiMessageStatus::Pending->value)->firstOrFail();
+    $job = CompanionJob::query()->where('companion_device_id', $device->id)->firstOrFail();
+
+    expect($conversation->companion_device_id)->toBe($device->id)
+        ->and($conversation->companion_agent)->toBe(CompanionAgentCli::ClaudeCode->value)
+        ->and($conversation->agent_model_id)->toBeNull()
+        ->and($job->payload)->toBe([
+            'ai_message_id' => $pending->id,
+            'agent' => CompanionAgentCli::ClaudeCode->value,
+        ]);
+
+    // Reloading the conversation preserves the Claude Code source and keeps the model selector hidden.
+    Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
+        ->assertSet('selectedSource', $claudeKey)
+        ->assertSee('Claude Code · Dev-Laptop')
+        ->assertDontSeeHtml('data-test="ask-model-selector"');
+});
+
+it('still lists an Antigravity entry without a capabilities key as an Ask source', function () {
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'Legacy-Companion',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20'],
+        ],
+    ]);
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project])
+        ->assertSee('Antigravity · Legacy-Companion')
+        ->assertSeeHtml("selectSource('device:{$device->id}')");
+});

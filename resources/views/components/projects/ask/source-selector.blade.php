@@ -1,7 +1,7 @@
 @props([
     'sourceSummary',
     'selectedSource',
-    'readyDevices',
+    'readySources',
     'unavailableDevices',
     'availableConnections',
     'project',
@@ -36,11 +36,16 @@
 
     <flux:menu class="w-80 max-w-[calc(100vw-2rem)] bg-surface-card! border-ghost! rounded-2xl! shadow-ambient! p-1.5!">
         <flux:menu.group heading="{{ __('Your computer') }}">
-            @forelse ($readyDevices as $device)
-                @php $isSelected = $selectedSource === 'device:'.$device->id; @endphp
+            @forelse ($readySources as $entry)
+                @php
+                    $sourceKey = $entry['key'];
+                    $device = $entry['device'];
+                    $agent = $entry['agent'];
+                    $isSelected = $selectedSource === $sourceKey;
+                @endphp
                 <flux:menu.item
-                    wire:key="source-ready-device-{{ $device->id }}"
-                    wire:click="selectSource('device:{{ $device->id }}')"
+                    wire:key="source-ready-{{ str_replace(':', '-', $sourceKey) }}"
+                    wire:click="selectSource('{{ $sourceKey }}')"
                     @class([
                         'items-start! py-2! px-2.5! rounded-xl!',
                         'bg-brand-tint/70! dark:bg-surface-high!' => $isSelected,
@@ -51,7 +56,7 @@
                         <div class="flex-1 min-w-0">
                             <div class="flex items-center gap-1.5 min-w-0">
                                 <span class="text-sm font-medium text-ink truncate">
-                                    {{ __('Antigravity · :device', ['device' => $device->name]) }}
+                                    {{ __(':agent · :device', ['agent' => $agent->label(), 'device' => $device->name]) }}
                                 </span>
                                 <span class="size-1.5 rounded-full bg-emerald-500 shrink-0" aria-hidden="true"></span>
                             </div>
@@ -93,7 +98,7 @@
                                 @elseif (! $device->hasLinkedProject($project))
                                     {{ __('Project not linked') }}
                                 @else
-                                    {{ __('Antigravity not detected') }}
+                                    {{ __('No Ask-capable agent detected') }}
                                 @endif
                             </p>
                         </div>

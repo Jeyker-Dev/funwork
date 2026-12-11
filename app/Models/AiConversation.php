@@ -2,9 +2,9 @@
 
 namespace App\Models;
 
+use App\Enums\AgentKind;
 use App\Enums\AiMessageRole;
 use App\Enums\AiMessageStatus;
-use App\Enums\CompanionAgentCli;
 use Database\Factories\AiConversationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -18,6 +18,7 @@ use Illuminate\Support\Str;
     'project_id',
     'ai_connection_id',
     'companion_device_id',
+    'companion_agent',
     'agent_model_id',
     'title',
 ])]
@@ -58,23 +59,34 @@ class AiConversation extends Model
         return $this->companion_device_id !== null;
     }
 
+    public function companionAgentKind(): AgentKind
+    {
+        return $this->companion_agent !== null
+            ? (AgentKind::tryFrom($this->companion_agent) ?? AgentKind::Antigravity)
+            : AgentKind::Antigravity;
+    }
+
     public function selectAiConnection(AiConnection $connection): void
     {
         $this->update([
             'ai_connection_id' => $connection->id,
             'companion_device_id' => null,
+            'companion_agent' => null,
             'agent_model_id' => null,
         ]);
     }
 
-    public function selectCompanionDevice(CompanionDevice $device): void
+    public function selectCompanionDevice(CompanionDevice $device, AgentKind $agent = AgentKind::Antigravity): void
     {
+        $storedAgent = $agent->storedConversationAgent();
+
         $attributes = [
             'companion_device_id' => $device->id,
+            'companion_agent' => $storedAgent,
             'ai_connection_id' => null,
         ];
 
-        if ($this->companion_device_id !== $device->id) {
+        if ($this->companion_device_id !== $device->id || $this->companion_agent !== $storedAgent) {
             $attributes['agent_model_id'] = null;
         }
 
@@ -93,15 +105,25 @@ class AiConversation extends Model
      */
     public function resolveCompanionModelIdForSend(CompanionDevice $device): ?string
     {
+        $agentKind = $this->companionAgentKind();
+
+        if (! $agentKind->supportsAskModels()) {
+            $this->agent_model_id = null;
+
+            return null;
+        }
+
+        $cli = $agentKind->toCompanionAgentCli();
+
         if ($this->agent_model_id !== null) {
-            if ($device->hasAgentModel(CompanionAgentCli::Antigravity, $this->agent_model_id)) {
+            if ($device->hasAgentModel($cli, $this->agent_model_id)) {
                 return $this->agent_model_id;
             }
 
             $this->agent_model_id = null;
         }
 
-        return $device->defaultAgentModelId(CompanionAgentCli::Antigravity);
+        return $device->defaultAgentModelId($cli);
     }
 
     public function hasPendingReply(): bool

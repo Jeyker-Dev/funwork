@@ -40,6 +40,17 @@ class CompanionDevice extends Model
 
     public const int ONLINE_WINDOW_SECONDS = 45;
 
+    public const string ASK_CAPABILITY = 'ask';
+
+    /**
+     * Companions released before T2 omit the `capabilities` key; Antigravity still counts as ask-capable when omitted (S3).
+     *
+     * @var list<string>
+     */
+    public const array LEGACY_ASK_CAPABLE_WITHOUT_CAPABILITIES = [
+        CompanionAgentCli::Antigravity->value,
+    ];
+
     /**
      * @return array<string, string>
      */
@@ -147,13 +158,43 @@ class CompanionDevice extends Model
         return $this->detectedAgentVersion($cli) !== null;
     }
 
+    public function hasAskCapability(CompanionAgentCli $cli): bool
+    {
+        $entry = $this->findAgentEntry($cli);
+
+        if ($entry === null) {
+            return false;
+        }
+
+        if (! array_key_exists('capabilities', $entry)) {
+            return in_array($cli->value, self::LEGACY_ASK_CAPABLE_WITHOUT_CAPABILITIES, true);
+        }
+
+        return is_array($entry['capabilities'])
+            && in_array(self::ASK_CAPABILITY, $entry['capabilities'], true);
+    }
+
     public function detectedAgentVersion(CompanionAgentCli $cli): ?string
+    {
+        $agent = $this->findAgentEntry($cli);
+
+        if ($agent === null) {
+            return null;
+        }
+
+        $version = trim((string) ($agent['version'] ?? ''));
+
+        return $version !== '' ? $version : '';
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function findAgentEntry(CompanionAgentCli $cli): ?array
     {
         foreach ($this->agents ?? [] as $agent) {
             if (is_array($agent) && ($agent['name'] ?? null) === $cli->value) {
-                $version = trim((string) ($agent['version'] ?? ''));
-
-                return $version !== '' ? $version : '';
+                return $agent;
             }
         }
 

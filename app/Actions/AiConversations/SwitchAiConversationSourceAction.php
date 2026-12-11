@@ -3,6 +3,7 @@
 namespace App\Actions\AiConversations;
 
 use App\Actions\Companion\EnsureDeviceReadyForProjectAction;
+use App\Enums\AgentKind;
 use App\Exceptions\AiConversations\AiReplyPendingException;
 use App\Models\AiConnection;
 use App\Models\AiConversation;
@@ -20,6 +21,7 @@ class SwitchAiConversationSourceAction
         AiConversation $conversation,
         User $user,
         AiConnection|CompanionDevice $source,
+        AgentKind $agent = AgentKind::Antigravity,
     ): AiConversation {
         Gate::forUser($user)->authorize('update', $conversation);
 
@@ -29,8 +31,8 @@ class SwitchAiConversationSourceAction
 
         if ($source instanceof CompanionDevice) {
             $conversation->loadMissing('project');
-            ($this->ensureDeviceReady)($user, $source, $conversation->project);
-            $conversation->selectCompanionDevice($source);
+            ($this->ensureDeviceReady)($user, $source, $conversation->project, $agent);
+            $conversation->selectCompanionDevice($source, $agent);
 
             return $conversation->refresh();
         }

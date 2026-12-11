@@ -3,7 +3,7 @@
 namespace App\Actions\AiConversations;
 
 use App\Actions\Companion\EnsureDeviceReadyForProjectAction;
-use App\Enums\CompanionAgentCli;
+use App\Enums\AgentKind;
 use App\Exceptions\AiConversations\MissingAiConnectionException;
 use App\Exceptions\Companion\InvalidAgentModelException;
 use App\Models\AiConnection;
@@ -24,13 +24,17 @@ class StartAiConversationAction
         Project $project,
         AiConnection|CompanionDevice|null $source = null,
         ?string $agentModelId = null,
+        AgentKind $agent = AgentKind::Antigravity,
     ): AiConversation {
         Gate::forUser($user)->authorize('create', [AiConversation::class, $project]);
 
         if ($source instanceof CompanionDevice) {
-            ($this->ensureDeviceReady)($user, $source, $project);
+            ($this->ensureDeviceReady)($user, $source, $project, $agent);
 
-            if ($agentModelId !== null && ! $source->hasAgentModel(CompanionAgentCli::Antigravity, $agentModelId)) {
+            if (
+                $agentModelId !== null
+                && (! $agent->supportsAskModels() || ! $source->hasAgentModel($agent->toCompanionAgentCli(), $agentModelId))
+            ) {
                 throw InvalidAgentModelException::notAvailableOnDevice();
             }
 
@@ -39,7 +43,8 @@ class StartAiConversationAction
                 'project_id' => $project->id,
                 'ai_connection_id' => null,
                 'companion_device_id' => $source->id,
-                'agent_model_id' => $agentModelId,
+                'companion_agent' => $agent->storedConversationAgent(),
+                'agent_model_id' => $agent->supportsAskModels() ? $agentModelId : null,
             ]);
         }
 
@@ -68,19 +73,22 @@ class StartAiConversationAction
             ]);
         }
 
-        $readyDevice = CompanionDevice::readyForProjectAndAgent(
-            $user,
-            $project,
-            CompanionAgentCli::Antigravity,
-        )->first();
+        foreach (AgentKind::cases() as $candidateAgent) {
+            $readyDevice = CompanionDevice::readyForProjectAndAgent(
+                $user,
+                $project,
+                $candidateAgent->toCompanionAgentCli(),
+            )->first(static fn (CompanionDevice $device): bool => $device->hasAskCapability($candidateAgent->toCompanionAgentCli()));
 
-        if ($readyDevice instanceof CompanionDevice) {
-            return AiConversation::create([
-                'user_id' => $user->id,
-                'project_id' => $project->id,
-                'ai_connection_id' => null,
-                'companion_device_id' => $readyDevice->id,
-            ]);
+            if ($readyDevice instanceof CompanionDevice) {
+                return AiConversation::create([
+                    'user_id' => $user->id,
+                    'project_id' => $project->id,
+                    'ai_connection_id' => null,
+                    'companion_device_id' => $readyDevice->id,
+                    'companion_agent' => $candidateAgent->storedConversationAgent(),
+                ]);
+            }
         }
 
         throw MissingAiConnectionException::make();

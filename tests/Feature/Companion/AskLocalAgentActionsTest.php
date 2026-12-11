@@ -24,6 +24,7 @@ use App\Exceptions\Companion\InvalidAgentModelException;
 use App\Exceptions\Companion\ProjectNotLinkedToDeviceException;
 use App\Jobs\GenerateAiReplyJob;
 use App\Models\AiConnection;
+use App\Models\AiConversation;
 use App\Models\AiMessage;
 use App\Models\CompanionDevice;
 use App\Models\CompanionJob;
@@ -98,7 +99,17 @@ it('sends the agent CLI in the AskAgent payload only when one is given', functio
 
     $user = User::factory()->create();
     $project = Project::factory()->for($user, 'owner')->create();
-    $device = makeReadyAskDevice($user, $project, 'Studio-Mac');
+    $device = CompanionDevice::factory()
+        ->for($user)
+        ->create([
+            'name' => 'Studio-Mac',
+            'last_seen_at' => now(),
+            'linked_project_ids' => [$project->id],
+            'agents' => [
+                ['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20'],
+                ['name' => CompanionAgentCli::ClaudeCode->value, 'version' => '2.1.341', 'capabilities' => ['ask']],
+            ],
+        ]);
 
     $conversation = app(StartAiConversationAction::class)($user, $project, $device);
     $pendingReply = app(SendAiMessageAction::class)($conversation, $user, 'Which CLI answers?');
@@ -391,4 +402,113 @@ it('persists chosen agent_model_id, carries model_id in job payload, rejects oth
     $switchedToB = app(SwitchAiConversationSourceAction::class)($conversationOnA, $owner, $deviceB);
     expect($switchedToB->companion_device_id)->toBe($deviceB->id)
         ->and($switchedToB->agent_model_id)->toBeNull();
+});
+
+it('sends agent claude-code and omits model_id in the AskAgent job payload for a claude-code conversation', function () {
+    Queue::fake();
+
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'Claude-Only-Mac',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::ClaudeCode->value, 'version' => '2.1.341', 'capabilities' => ['ask']],
+        ],
+    ]);
+
+    $conversation = app(StartAiConversationAction::class)($owner, $project, $device, null, AgentKind::ClaudeCode);
+
+    expect($conversation->companion_agent)->toBe(CompanionAgentCli::ClaudeCode->value);
+
+    $pendingReply = app(SendAiMessageAction::class)($conversation, $owner, 'Use Claude Code');
+    $job = CompanionJob::query()->where('payload->ai_message_id', $pendingReply->id)->firstOrFail();
+
+    expect($job->payload)->toBe([
+        'ai_message_id' => $pendingReply->id,
+        'agent' => CompanionAgentCli::ClaudeCode->value,
+    ])
+        ->and($job->payload)->not->toHaveKey('model_id');
+});
+
+it('keeps the exact existing AskAgent job payload without agent for an Antigravity conversation', function () {
+    Queue::fake();
+
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'Agy-Mac',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20'],
+            ['name' => CompanionAgentCli::ClaudeCode->value, 'version' => '2.1.341', 'capabilities' => ['ask']],
+        ],
+        'agent_models' => [
+            CompanionAgentCli::Antigravity->value => [
+                'current_model_id' => 'gemini-4-neon-high',
+                'models' => [
+                    ['id' => 'gemini-4-neon-high', 'name' => 'Gemini 4 Neon (High)'],
+                ],
+            ],
+        ],
+    ]);
+
+    $conversation = app(StartAiConversationAction::class)($owner, $project, $device, null, AgentKind::Antigravity);
+
+    expect($conversation->companion_agent)->toBeNull();
+
+    $pendingReply = app(SendAiMessageAction::class)($conversation, $owner, 'Use Antigravity');
+    $job = CompanionJob::query()->where('payload->ai_message_id', $pendingReply->id)->firstOrFail();
+
+    expect($job->payload)->toBe([
+        'ai_message_id' => $pendingReply->id,
+        'model_id' => 'gemini-4-neon-high',
+    ])
+        ->and($job->payload)->not->toHaveKey('agent');
+});
+
+it('rejects a claude-code ask to a device without the ask capability for claude-code before creating a job', function () {
+    Queue::fake();
+
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'Claude-Detected-No-Ask',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::ClaudeCode->value, 'version' => '2.1.341'],
+        ],
+    ]);
+
+    expect(fn () => app(StartAiConversationAction::class)($owner, $project, $device, null, AgentKind::ClaudeCode))
+        ->toThrow(CompanionAgentMissingException::class);
+
+    $conversation = AiConversation::factory()->create([
+        'user_id' => $owner->id,
+        'project_id' => $project->id,
+        'companion_device_id' => $device->id,
+        'companion_agent' => CompanionAgentCli::ClaudeCode->value,
+    ]);
+
+    $pendingReply = AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'companion_device_id' => $device->id,
+        'role' => AiMessageRole::Assistant,
+        'status' => AiMessageStatus::Pending,
+        'content' => '',
+    ]);
+
+    expect(fn () => app(CreateAskAgentJobAction::class)(
+        $owner,
+        $project,
+        $device,
+        $pendingReply,
+        null,
+        CompanionAgentCli::ClaudeCode->value,
+    ))->toThrow(CompanionAgentMissingException::class);
+
+    expect(CompanionJob::query()->count())->toBe(0);
 });
