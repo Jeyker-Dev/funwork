@@ -1,0 +1,54 @@
+# Execution module v2: Runs module (Keystone task #107)
+
+Objective: a Runs module per project to list, follow and review agent runs, with the analysis and decision happening in Ask first and the run starting only from a brief the user has confirmed.
+Branch: `master` (funwork commits go directly to master, per the user's decision) · Delivery: `ask-on-risk`, one commit per task · Test runner: Pest (`php artisan test --compact`) on the server; Pest in `keystone-companion`.
+
+## Specs
+
+- **S1 — Runs module, no chat of its own.** The Runs module is a list and a detail view per project. It has no chat. Ask is the project chat. Each run has its own reply box for follow-ups.
+- **S2 — Primary action on a task: "Discuss in Ask".** It opens a new Ask conversation with the task as context (title, acceptance criteria, specs). Analysis and decision happen there.
+- **S3 — "Start run" is secondary.** It launches a run with the brief confirmed in that conversation. The device and agent picker is the last step before launch, not the starting point.
+- **S4 — Brief from a draft, confirmed by the user.** Ask generates a draft brief from the decisions in the conversation, citing the messages it comes from. The user reviews, edits and confirms it. Only a confirmed brief can start a run. The brief is stored as a snapshot per run; editing the conversation later does not change a run that already started. The task's acceptance criteria stay the specification; the brief references them.
+- **S5 — Multi-turn runs.** A run that is waiting for the user stays open ("waiting for you") instead of closing at `end_turn`. The user replies from the run's reply box, as a follow-up in the same ACP session, or with `loadSession` if the process was stopped.
+- **S6 — Agent, model and mode.** Mode via ACP `session/set_mode` (for example plan first, then execute). Model from the models the agent reports. Only agents detected on the user's computer with the `ask` capability are offered.
+- **S7 — Agent order.** OpenCode is the first additional agent (ACP through `opencode acp`). Codex comes after its ACP support is verified; it has no official ACP mode and needs a third-party adapter. Gemini CLI is deprioritized: the Pro plan now goes through Antigravity, and Gemini CLI use is by API.
+- **S8 — Honest usage.** Show only numbers the agent really reports: context used and size, run duration, commands run, files touched, and cost when the agent reports it. Never invent plan or quota limits; ACP does not expose them for Antigravity.
+- **S9 — Approvals and command flood.** A sticky pending-approval card is always visible, so the user never scrolls to allow or deny. Resolved commands collapse into one expandable line. The feed follows the latest event, with a toggle to pause following.
+- **S10 — Reviewable view.** The agent's plan shows as a live checklist from ACP `plan` updates. The changes tab shows a live per-file diff while the agent writes. Before approving a command, show it with the agent's preceding reasoning.
+- **S11 — No gate for now.** A recorded decision is not required before a run. Revisit only if usage shows the need.
+- **S12 — "Do with agent" is superseded** as the primary path. It survives only as the label of the secondary action, or is dropped.
+
+### Open (not decided)
+
+- **O1 — Worktree setup command.** How a project declares the command that prepares dependencies in a run worktree (for example `composer install`), and who may set it. It runs on the user's computer, so its safety must be decided before implementation.
+- **O2 — Brief selection detail.** Whether the draft covers the whole conversation or only its last decisions. The decision in S4 fixes the flow; this detail is open.
+
+### Assumptions
+
+- A task-to-Ask link is needed; it does not depend on task #111.
+- Launching a run from an Ask answer depends on task #111 ("actions from answers"), which is in Todo.
+- The Runs UI is prototyped in Stitch before code, per the user's rule for UI changes.
+
+### Out of scope (later)
+
+- Codex driver (until S7 verification).
+- Comparing two agents side by side (#119), handoff between runs (#121), per-project limits (#120).
+
+## Tasks
+
+| ID | Specs | Route | Risk | Status | Commit |
+|----|-------|-------|------|--------|--------|
+| T1 | S2, S4 | Ask link to task | item 2 (task data reaches the brief) | pending | |
+| T2 | S4 | Ask draft and per-run snapshot | item 1 (persisted brief), item 5 (extra model call) | pending | |
+| T3 | S1, S8, S9, S10 | Stitch prototype first, then UI | none until implemented | pending | |
+| T4 | S5 | run reply box and ACP follow-up | item 2 (permission authority), item 4 (live session state) | pending | |
+| T5 | S6, S7 | OpenCode driver in `keystone-companion` | item 2 (process launch), item 5 (new dependency) | pending | |
+| T6 | S3 | "Start run" secondary action and picker | none | pending | |
+| T7 | O1 | Worktree setup command design | item 2 (runs on the user's computer) | pending, needs decision | |
+
+## Log
+
+- **L1 (2026-12-12, user's request, verbatim):** "ok empecemos a analizar y discutir sobre la tarea 107"
+- **L2 (2026-12-12, decisions):** No separate chat in Runs; "Discuss in Ask" is the primary action; "Start run" becomes secondary; the brief is a confirmed draft stored per run. Recorded in Keystone task #107.
+- **L3 (2026-12-12, user's request, verbatim):** "crea el documento de especificación"
+- **L4 (2026-12-12, agent order):** OpenCode first, verified locally: ACP handshake and session work with the free tier at version 1.19.6; a prompt returned `end_turn`. Codex deferred until its ACP path is verified.
