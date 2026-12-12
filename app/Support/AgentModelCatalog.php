@@ -187,6 +187,34 @@ class AgentModelCatalog
         return $families;
     }
 
+    /**
+     * One family per model, for agents whose model IDs carry no effort suffix.
+     *
+     * @param  list<array{id: string, name: string}>  $models
+     * @return list<array<string, mixed>>
+     */
+    public static function groupFlat(array $models, ?string $currentModelId = null): array
+    {
+        return array_map(static function (array $model) use ($currentModelId): array {
+            $isDefaultOption = $currentModelId !== null && $model['id'] === $currentModelId;
+            $option = [
+                'id' => $model['id'],
+                'name' => $model['name'],
+                'family' => $model['name'],
+                'effort' => null,
+                'effortLabel' => null,
+                'isDefault' => $isDefaultOption,
+            ];
+
+            return [
+                'family' => $model['name'],
+                'isDefault' => $isDefaultOption,
+                'hasMultipleEfforts' => false,
+                'options' => [$option],
+            ];
+        }, $models);
+    }
+
     public static function formatDisplayLabel(string $modelId, ?string $reportedName = null): string
     {
         if (filled($reportedName)) {

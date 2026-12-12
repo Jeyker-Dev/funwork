@@ -533,3 +533,43 @@ it('shows the Claude Code effort selector, keeps the chosen effort for the next 
         ->call('selectSource', 'device:'.$device->id)
         ->assertDontSeeHtml('data-test="ask-claude-effort-selector"');
 });
+
+it('shows a flat model selector for Claude Code, keeps the chosen model in the next ask payload', function () {
+    Queue::fake();
+
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'Claude-Model-UI',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::ClaudeCode->value, 'version' => '2.1.341', 'capabilities' => ['ask']],
+        ],
+        'agent_models' => [
+            CompanionAgentCli::ClaudeCode->value => [
+                'current_model_id' => 'default',
+                'models' => [
+                    ['id' => 'default', 'name' => 'Default (recommended)'],
+                    ['id' => 'haiku', 'name' => 'Haiku 5.5'],
+                ],
+            ],
+        ],
+    ]);
+
+    $claudeKey = 'device:'.$device->id.':'.CompanionAgentCli::ClaudeCode->value;
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project])
+        ->call('selectSource', $claudeKey)
+        ->assertSeeHtml('data-test="ask-model-selector"')
+        ->call('selectAgentModelFamily', 'Haiku 5.5')
+        ->assertSet('selectedModelId', 'haiku')
+        ->set('draft', 'Usa el modelo Haiku')
+        ->call('sendMessage')
+        ->assertHasNoErrors();
+
+    $job = CompanionJob::query()->latest('id')->firstOrFail();
+
+    expect($job->payload)->toMatchArray(['agent' => CompanionAgentCli::ClaudeCode->value, 'model_id' => 'haiku']);
+});

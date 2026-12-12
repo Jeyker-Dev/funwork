@@ -260,7 +260,9 @@ class extends Component
         }
 
         $defaultModelId = $device->defaultAgentModelId($cli);
-        $families = AgentModelCatalog::groupByFamily($models, $defaultModelId);
+        $families = $agentKind === AgentKind::ClaudeCode
+            ? AgentModelCatalog::groupFlat($models, $defaultModelId)
+            : AgentModelCatalog::groupByFamily($models, $defaultModelId);
 
         $isStale = $this->selectedModelId !== null
             && ! $device->hasAgentModel($cli, $this->selectedModelId);

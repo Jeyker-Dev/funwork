@@ -35,7 +35,7 @@ enum AgentKind: string
     {
         return match ($this) {
             self::Antigravity => true,
-            self::ClaudeCode => false,
+            self::ClaudeCode => true,
         };
     }
 
