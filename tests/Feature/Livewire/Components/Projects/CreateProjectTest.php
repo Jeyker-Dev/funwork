@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Project;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -32,11 +33,7 @@ test('fails validation for required fields', function () {
         ->call('save')
         ->assertHasErrors([
             'form.name' => 'required',
-            'form.description' => 'required',
-            'form.icon' => 'required',
-            'form.type' => 'required',
             'form.status' => 'required',
-            'form.ownerId' => 'required',
         ]);
 
     $this->assertDatabaseCount('projects', 0);
@@ -87,13 +84,13 @@ test('successfully creates a project', function () {
     ]);
 });
 
-test('only offers the authenticated user in the project owner selector', function () {
+test('does not show an owner selector in the create modal', function () {
     $user = User::factory()->create(['username' => 'authenticated_owner']);
-    $otherUser = User::factory()->create(['username' => 'other_foreign_user']);
+    User::factory()->create(['username' => 'other_foreign_user']);
 
     Livewire::actingAs($user)
         ->test('projects.create-project', ['elementName' => ''])
-        ->assertSee('authenticated_owner')
+        ->assertDontSee('Project Owner')
         ->assertDontSee('other_foreign_user');
 });
 
@@ -115,4 +112,55 @@ test('aborts with 403 when attempting to create a project with another user as o
     $this->assertDatabaseMissing('projects', [
         'name' => 'Spoofed Project',
     ]);
+});
+
+test('creates a project without a description', function () {
+    $user = User::factory()->create();
+
+    Livewire::actingAs($user)
+        ->test('projects.create-project', ['elementName' => ''])
+        ->set('form.name', 'Project Without Description')
+        ->set('form.icon', 'wrench')
+        ->set('form.type', 'Programming')
+        ->set('form.status', 'active')
+        ->set('form.ownerId', $user->id)
+        ->call('save')
+        ->assertHasNoErrors()
+        ->assertDispatched('project-created');
+
+    $this->assertDatabaseHas('projects', [
+        'name' => 'Project Without Description',
+        'description' => null,
+    ]);
+});
+
+test('creates a project with the default type and the authenticated owner without choosing them', function () {
+    $user = User::factory()->create();
+
+    Livewire::actingAs($user)
+        ->test('projects.create-project', ['elementName' => ''])
+        ->set('form.name', 'Project With Defaults')
+        ->set('form.status', 'active')
+        ->call('save')
+        ->assertHasNoErrors()
+        ->assertDispatched('project-created');
+
+    $this->assertDatabaseHas('projects', [
+        'name' => 'Project With Defaults',
+        'icon' => 'folder',
+        'type' => 'personal',
+        'owner_id' => $user->id,
+    ]);
+});
+
+test('offers every supported project icon in the create modal', function () {
+    $user = User::factory()->create();
+
+    $component = Livewire::actingAs($user)->test('projects.create-project', ['elementName' => '']);
+
+    foreach (Project::SUPPORTED_ICONS as $icon) {
+        $component->assertSee('value="'.$icon.'"', false);
+    }
+
+    expect(Project::SUPPORTED_ICONS)->toContain('musical-note', 'film', 'camera');
 });

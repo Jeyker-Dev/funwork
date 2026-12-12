@@ -17,14 +17,14 @@ class ProjectForm extends Form
     #[Validate('required')]
     public string $name = '';
 
-    #[Validate('required')]
+    #[Validate('nullable|string')]
     public string $description = '';
 
     #[Validate('required')]
-    public string $icon = '';
+    public string $icon = ProjectData::DEFAULT_ICON;
 
     #[Validate('required')]
-    public string $type = '';
+    public string $type = ProjectData::DEFAULT_TYPE;
 
     #[Validate('nullable|date_format:Y-m-d')]
     public ?string $archiveDate = null;
@@ -35,7 +35,7 @@ class ProjectForm extends Form
     #[Validate('nullable|date_format:Y-m-d')]
     public ?string $dueDate = null;
 
-    #[Validate('required|integer')]
+    #[Validate('nullable|integer')]
     public ?int $ownerId = null;
 
     public function setProject(Project $project): void
@@ -59,7 +59,7 @@ class ProjectForm extends Form
 
         $project->update([
             'name' => $this->name,
-            'description' => $this->description,
+            'description' => filled($this->description) ? trim($this->description) : null,
             'icon' => $this->icon,
             'type' => $this->type,
             'status' => $this->status,
@@ -69,6 +69,7 @@ class ProjectForm extends Form
 
     public function store(): void
     {
+        $this->ownerId ??= auth()->id();
         $this->validate();
 
         Gate::authorize('create', Project::class);

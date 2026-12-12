@@ -64,10 +64,10 @@ new class extends Component {
                     </div>
 
                     <div class="">
-                        <flux:radio.group label="Icon" wire:model="form.icon" variant="segmented">
-                            <flux:radio icon="wrench" value="wrench"/>
-                            <flux:radio icon="pencil-square" value="pencil-square"/>
-                            <flux:radio icon="eye" value="eye"/>
+                        <flux:radio.group label="Icon" wire:model="form.icon" class="grid grid-cols-6 sm:grid-cols-9 gap-2">
+                            @foreach (\App\Models\Project::SUPPORTED_ICONS as $iconName)
+                                <flux:radio :icon="$iconName" :value="$iconName" :aria-label="\Illuminate\Support\Str::headline($iconName)" :title="\Illuminate\Support\Str::headline($iconName)"/>
+                            @endforeach
                         </flux:radio.group>
                     </div>
                 </div>
@@ -80,32 +80,15 @@ new class extends Component {
 
                 <div class="flex flex-col md:flex-row md:items-center justify-between w-full gap-4 md:gap-0">
                     <div class="md:w-5/12">
-                        <flux:select variant="listbox" placeholder="Choose type..." label="Project type" wire:model="form.type">
-                            <flux:select.option>Programming</flux:select.option>
-                            <flux:select.option>Study</flux:select.option>
-                            <flux:select.option>Music</flux:select.option>
-                        </flux:select>
-                    </div>
-
-                    <div class="md:w-5/12">
                         <flux:select variant="listbox" placeholder="Choose status..." label="Initial status" wire:model="form.status">
                             <flux:select.option value="planning">Planning</flux:select.option>
                             <flux:select.option value="active">Active</flux:select.option>
                             <flux:select.option value="on-hold">On Hold</flux:select.option>
                         </flux:select>
                     </div>
-                </div>
 
-
-                <div class="flex flex-col md:flex-row md:items-center justify-between w-full gap-4 md:gap-0">
                     <div class="md:w-5/12">
                         <flux:input label="Due date" type="date" wire:model="form.dueDate"/>
-                    </div>
-
-                    <div class="md:w-5/12">
-                        <flux:select variant="listbox" placeholder="Choose Owner..." label="Project Owner" wire:model="form.ownerId">
-                            <flux:select.option value="{{ $user->id }}">{{ $user->display_name }}</flux:select.option>
-                        </flux:select>
                     </div>
                 </div>
 
