@@ -31,6 +31,7 @@ class ConversationReplyQueue
         if ($lockedConversation->usesCompanionDevice()) {
             $device = $this->requireReadyDevice($lockedConversation, $user);
             $resolvedModelId = $lockedConversation->resolveCompanionModelIdForSend($device);
+            $resolvedEffortId = $lockedConversation->resolveCompanionEffortIdForSend($device);
             $agent = $lockedConversation->companionAgentKind()->askJobAgentValue();
             $this->saveConversationTimestampAndModel($lockedConversation);
 
@@ -42,7 +43,7 @@ class ConversationReplyQueue
                 'status' => AiMessageStatus::Pending,
             ]);
 
-            ($this->createAskJob)($user, $lockedConversation->project, $device, $assistantMessage, $resolvedModelId, $agent);
+            ($this->createAskJob)($user, $lockedConversation->project, $device, $assistantMessage, $resolvedModelId, $agent, $resolvedEffortId);
 
             return $assistantMessage;
         }
@@ -64,11 +65,12 @@ class ConversationReplyQueue
         if ($lockedConversation->usesCompanionDevice()) {
             $device = $this->requireReadyDevice($lockedConversation, $user);
             $resolvedModelId = $lockedConversation->resolveCompanionModelIdForSend($device);
+            $resolvedEffortId = $lockedConversation->resolveCompanionEffortIdForSend($device);
             $agent = $lockedConversation->companionAgentKind()->askJobAgentValue();
             $assistantMessage->resetToPendingForDevice($device);
             $this->saveConversationTimestampAndModel($lockedConversation);
 
-            ($this->createAskJob)($user, $lockedConversation->project, $device, $assistantMessage, $resolvedModelId, $agent);
+            ($this->createAskJob)($user, $lockedConversation->project, $device, $assistantMessage, $resolvedModelId, $agent, $resolvedEffortId);
 
             return $assistantMessage->refresh();
         }

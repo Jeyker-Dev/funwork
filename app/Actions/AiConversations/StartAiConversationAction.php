@@ -5,6 +5,7 @@ namespace App\Actions\AiConversations;
 use App\Actions\Companion\EnsureDeviceReadyForProjectAction;
 use App\Enums\AgentKind;
 use App\Exceptions\AiConversations\MissingAiConnectionException;
+use App\Exceptions\Companion\InvalidAgentEffortException;
 use App\Exceptions\Companion\InvalidAgentModelException;
 use App\Models\AiConnection;
 use App\Models\AiConversation;
@@ -25,6 +26,7 @@ class StartAiConversationAction
         AiConnection|CompanionDevice|null $source = null,
         ?string $agentModelId = null,
         AgentKind $agent = AgentKind::Antigravity,
+        ?string $agentEffortId = null,
     ): AiConversation {
         Gate::forUser($user)->authorize('create', [AiConversation::class, $project]);
 
@@ -38,6 +40,13 @@ class StartAiConversationAction
                 throw InvalidAgentModelException::notAvailableOnDevice();
             }
 
+            if (
+                $agentEffortId !== null
+                && (! $agent->supportsAskEfforts() || ! $source->hasAgentEffort($agent->toCompanionAgentCli(), $agentEffortId))
+            ) {
+                throw InvalidAgentEffortException::notAvailableOnDevice();
+            }
+
             return AiConversation::create([
                 'user_id' => $user->id,
                 'project_id' => $project->id,
@@ -45,6 +54,7 @@ class StartAiConversationAction
                 'companion_device_id' => $source->id,
                 'companion_agent' => $agent->storedConversationAgent(),
                 'agent_model_id' => $agent->supportsAskModels() ? $agentModelId : null,
+                'agent_effort_id' => $agent->supportsAskEfforts() ? $agentEffortId : null,
             ]);
         }
 

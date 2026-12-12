@@ -29,6 +29,8 @@ class CompanionHeartbeatRequest extends FormRequest
             'agents.*.capabilities.*' => ['string', Rule::in(CompanionHeartbeatData::KNOWN_AGENT_CAPABILITIES)],
             'agents.*.models' => ['sometimes', 'nullable', 'array'],
             'agents.*.current_model_id' => ['sometimes', 'nullable'],
+            'agents.*.efforts' => ['sometimes', 'nullable', 'array'],
+            'agents.*.current_effort_id' => ['sometimes', 'nullable'],
             'linked_project_ids' => ['nullable', 'array', 'max:'.CompanionHeartbeatData::MAX_LINKED_PROJECT_IDS],
             'linked_project_ids.*' => ['required', 'integer', 'min:1'],
         ];
@@ -99,6 +101,29 @@ class CompanionHeartbeatRequest extends FormRequest
                         && mb_strlen($trimmedCurrentId) <= CompanionHeartbeatData::MAX_MODEL_ID_LENGTH
                     )
                         ? $trimmedCurrentId
+                        : null;
+                }
+
+                if (array_key_exists('efforts', $agent) && is_array($agent['efforts'])) {
+                    $entry['has_efforts'] = true;
+                    $entry['efforts'] = AgentModelCatalog::sanitizeModels(
+                        $agent['efforts'],
+                        CompanionHeartbeatData::MAX_MODELS_PER_AGENT,
+                        CompanionHeartbeatData::MAX_MODEL_ID_LENGTH,
+                        CompanionHeartbeatData::MAX_MODEL_NAME_LENGTH,
+                    );
+                }
+
+                if (array_key_exists('current_effort_id', $agent)) {
+                    $entry['has_current_effort_id'] = true;
+                    $rawCurrentEffortId = $agent['current_effort_id'];
+                    $trimmedCurrentEffortId = is_string($rawCurrentEffortId) ? trim($rawCurrentEffortId) : '';
+                    $entry['current_effort_id'] = (
+                        $trimmedCurrentEffortId !== ''
+                        && ! str_contains($trimmedCurrentEffortId, "\0")
+                        && mb_strlen($trimmedCurrentEffortId) <= CompanionHeartbeatData::MAX_MODEL_ID_LENGTH
+                    )
+                        ? $trimmedCurrentEffortId
                         : null;
                 }
 

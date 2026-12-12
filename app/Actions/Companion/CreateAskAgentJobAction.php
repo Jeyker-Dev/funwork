@@ -26,6 +26,7 @@ class CreateAskAgentJobAction
         AiMessage $assistantMessage,
         ?string $modelId = null,
         ?string $agent = null,
+        ?string $effortId = null,
     ): CompanionJob {
         $agentKind = $agent !== null ? AgentKind::from($agent) : AgentKind::Antigravity;
 
@@ -58,6 +59,10 @@ class CreateAskAgentJobAction
 
         if ($agent !== null) {
             $payload['agent'] = $agent;
+        }
+
+        if ($effortId !== null) {
+            $payload['effort_id'] = $effortId;
         }
 
         return CompanionJob::query()->create([

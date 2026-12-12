@@ -20,6 +20,7 @@ use Illuminate\Support\Str;
     'companion_device_id',
     'companion_agent',
     'agent_model_id',
+    'agent_effort_id',
     'title',
 ])]
 class AiConversation extends Model
@@ -73,6 +74,7 @@ class AiConversation extends Model
             'companion_device_id' => null,
             'companion_agent' => null,
             'agent_model_id' => null,
+            'agent_effort_id' => null,
         ]);
     }
 
@@ -88,6 +90,7 @@ class AiConversation extends Model
 
         if ($this->companion_device_id !== $device->id || $this->companion_agent !== $storedAgent) {
             $attributes['agent_model_id'] = null;
+            $attributes['agent_effort_id'] = null;
         }
 
         $this->update($attributes);
@@ -98,6 +101,37 @@ class AiConversation extends Model
         $this->update([
             'agent_model_id' => $modelId,
         ]);
+    }
+
+    public function selectAgentEffort(?string $effortId): void
+    {
+        $this->update([
+            'agent_effort_id' => $effortId,
+        ]);
+    }
+
+    /**
+     * Resolves the effort ID to send in an Ask job, falling back to the device default for the CLI.
+     */
+    public function resolveCompanionEffortIdForSend(CompanionDevice $device): ?string
+    {
+        $agentKind = $this->companionAgentKind();
+
+        if (! $agentKind->supportsAskEfforts()) {
+            return null;
+        }
+
+        $cli = $agentKind->toCompanionAgentCli();
+
+        if ($this->agent_effort_id !== null) {
+            if ($device->hasAgentEffort($cli, $this->agent_effort_id)) {
+                return $this->agent_effort_id;
+            }
+
+            $this->agent_effort_id = null;
+        }
+
+        return $device->defaultAgentEffortId($cli);
     }
 
     /**

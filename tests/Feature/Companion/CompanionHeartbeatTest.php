@@ -364,3 +364,37 @@ it('stores agent CLIs unknown to the server together with their declared capabil
         ['name' => 'codex', 'version' => '0.4.1'],
     ]);
 });
+
+it('stores reported claude-code efforts and current_effort_id per agent CLI', function () {
+    $user = User::factory()->create();
+    $plainToken = CompanionDevice::generatePlainTextToken();
+    $device = CompanionDevice::factory()
+        ->for($user)
+        ->withPlainTextToken($plainToken)
+        ->create();
+
+    $efforts = [
+        ['id' => 'low', 'name' => 'Low'],
+        ['id' => 'high', 'name' => 'High'],
+    ];
+
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson(route('companion.heartbeat'), [
+            'companion_version' => '0.6.1',
+            'agents' => [
+                [
+                    'name' => CompanionAgentCli::ClaudeCode->value,
+                    'version' => '2.1.341',
+                    'current_effort_id' => 'high',
+                    'efforts' => $efforts,
+                ],
+            ],
+        ])
+        ->assertSuccessful();
+
+    $fresh = $device->fresh();
+
+    expect($fresh->agentEfforts(CompanionAgentCli::ClaudeCode))->toBe($efforts)
+        ->and($fresh->defaultAgentEffortId(CompanionAgentCli::ClaudeCode))->toBe('high')
+        ->and($fresh->hasAgentEffort(CompanionAgentCli::ClaudeCode, 'max'))->toBeFalse();
+});

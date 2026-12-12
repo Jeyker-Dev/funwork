@@ -6,6 +6,7 @@ use App\Actions\AiConversations\EditAiMessageAction;
 use App\Actions\AiConversations\RegenerateAiReplyAction;
 use App\Actions\AiConversations\RenameAiConversationAction;
 use App\Actions\AiConversations\RetryAiReplyAction;
+use App\Actions\AiConversations\SelectAiConversationEffortAction;
 use App\Actions\AiConversations\SelectAiConversationModelAction;
 use App\Actions\AiConversations\SendAiMessageAction;
 use App\Actions\AiConversations\StartAiConversationAction;
@@ -16,6 +17,7 @@ use App\Enums\AgentKind;
 use App\Enums\AiMessageRole;
 use App\Enums\CompanionAgentCli;
 use App\Exceptions\BusinessRuleException;
+use App\Exceptions\Companion\InvalidAgentEffortException;
 use App\Exceptions\Companion\InvalidAgentModelException;
 use App\Models\AiConnection;
 use App\Models\AiConversation;
@@ -68,6 +70,8 @@ class extends Component
     public string $selectedSource = '';
 
     public ?string $selectedModelId = null;
+
+    public ?string $selectedEffortId = null;
 
     public ?string $staleModelNotice = null;
 
@@ -288,6 +292,47 @@ class extends Component
             'activeOption' => $activeOption,
             'label' => (string) ($activeFamily['family'] ?? __('Default')),
             'isStale' => $isStale,
+        ];
+    }
+
+    /**
+     * @return array{
+     *     available: bool,
+     *     efforts: list<array{id: string, name: string}>,
+     *     effectiveEffortId: ?string,
+     *     label: string,
+     * }
+     */
+    #[Computed]
+    public function activeEffortState(): array
+    {
+        $device = $this->activeDevice;
+        $agentKind = $this->activeAgentKind;
+
+        if (! $device instanceof CompanionDevice || ! $agentKind instanceof AgentKind || ! $agentKind->supportsAskEfforts()) {
+            return ['available' => false, 'efforts' => [], 'effectiveEffortId' => null, 'label' => ''];
+        }
+
+        $cli = $agentKind->toCompanionAgentCli();
+        $efforts = $device->agentEfforts($cli);
+
+        if ($efforts === []) {
+            return ['available' => false, 'efforts' => [], 'effectiveEffortId' => null, 'label' => ''];
+        }
+
+        $conversationEffortId = $this->conversationId !== null
+            ? $this->findConversationForProjectOrFail($this->conversationId)->agent_effort_id
+            : null;
+        $candidateId = $conversationEffortId ?? $this->selectedEffortId;
+        $isValid = $candidateId !== null && $device->hasAgentEffort($cli, $candidateId);
+        $effectiveEffortId = $isValid ? $candidateId : $device->defaultAgentEffortId($cli);
+        $activeOption = collect($efforts)->firstWhere('id', $effectiveEffortId) ?? $efforts[0];
+
+        return [
+            'available' => true,
+            'efforts' => $efforts,
+            'effectiveEffortId' => $effectiveEffortId,
+            'label' => $activeOption['name'],
         ];
     }
 
@@ -635,6 +680,50 @@ class extends Component
         }
     }
 
+    public function selectAgentEffort(
+        ?string $effortId,
+        SelectAiConversationEffortAction $selectEffort,
+    ): void {
+        $this->resetErrorBag('draft');
+
+        if ($this->hasPendingReply) {
+            return;
+        }
+
+        $this->authorize('view', $this->project);
+
+        try {
+            if ($this->conversationId === null) {
+                $device = $this->activeDevice;
+                $agentKind = $this->activeAgentKind;
+
+                if (
+                    $effortId !== null
+                    && (
+                        ! $device instanceof CompanionDevice
+                        || ! $agentKind instanceof AgentKind
+                        || ! $agentKind->supportsAskEfforts()
+                        || ! $device->hasAgentEffort($agentKind->toCompanionAgentCli(), $effortId)
+                    )
+                ) {
+                    throw InvalidAgentEffortException::notAvailableOnDevice();
+                }
+
+                $this->selectedEffortId = $effortId;
+                unset($this->activeEffortState);
+
+                return;
+            }
+
+            $conversation = $this->findConversationForProjectOrFail($this->conversationId);
+            $updated = $selectEffort($conversation, Auth::user(), $effortId);
+            $this->selectedEffortId = $updated->agent_effort_id;
+            $this->clearComputedCaches();
+        } catch (BusinessRuleException $exception) {
+            $this->addError('draft', $exception->getMessage());
+        }
+    }
+
     public function askExample(
         string $question,
         StartAiConversationAction $startConversation,
@@ -674,10 +763,15 @@ class extends Component
                     $fellBackFromStale = true;
                 }
 
+                $requestedEffortId = $selectedDevice instanceof CompanionDevice && $selectedAgent->supportsAskEfforts()
+                    && $selectedDevice->hasAgentEffort($selectedAgent->toCompanionAgentCli(), (string) $this->selectedEffortId)
+                    ? $this->selectedEffortId
+                    : null;
+
                 $conversationSource = $selectedDevice ?? $selectedSource;
 
-                $conversation = DB::transaction(function () use ($startConversation, $sendMessage, $project, $content, $conversationSource, $requestedModelId, $selectedAgent): AiConversation {
-                    $started = $startConversation(Auth::user(), $project, $conversationSource, $requestedModelId, $selectedAgent);
+                $conversation = DB::transaction(function () use ($startConversation, $sendMessage, $project, $content, $conversationSource, $requestedModelId, $requestedEffortId, $selectedAgent): AiConversation {
+                    $started = $startConversation(Auth::user(), $project, $conversationSource, $requestedModelId, $selectedAgent, $requestedEffortId);
                     $sendMessage($started, Auth::user(), $content);
 
                     return $started;
@@ -1004,6 +1098,7 @@ class extends Component
         unset(
             $this->conversations,
             $this->activeConversation,
+            $this->activeEffortState,
             $this->messages,
             $this->pendingAssistantMessages,
             $this->hasPendingReply,
@@ -1600,6 +1695,11 @@ class extends Component
 
                                         @include('components.projects.ask.model-selector', [
                                             'modelState' => $this->activeModelState,
+                                            'hasPendingReply' => $this->hasPendingReply,
+                                        ])
+
+                                        @include('components.projects.ask.effort-selector', [
+                                            'effortState' => $this->activeEffortState,
                                             'hasPendingReply' => $this->hasPendingReply,
                                         ])
 

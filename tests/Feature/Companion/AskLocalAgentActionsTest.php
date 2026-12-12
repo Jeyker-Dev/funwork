@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\AiConversations\RetryAiReplyAction;
+use App\Actions\AiConversations\SelectAiConversationEffortAction;
 use App\Actions\AiConversations\SelectAiConversationModelAction;
 use App\Actions\AiConversations\SendAiMessageAction;
 use App\Actions\AiConversations\StartAiConversationAction;
@@ -20,6 +21,7 @@ use App\Exceptions\Companion\CompanionAgentMissingException;
 use App\Exceptions\Companion\CompanionDeviceOfflineException;
 use App\Exceptions\Companion\CompanionDeviceRevokedException;
 use App\Exceptions\Companion\DeviceAlreadyHasActiveAskException;
+use App\Exceptions\Companion\InvalidAgentEffortException;
 use App\Exceptions\Companion\InvalidAgentModelException;
 use App\Exceptions\Companion\ProjectNotLinkedToDeviceException;
 use App\Jobs\GenerateAiReplyJob;
@@ -511,4 +513,46 @@ it('rejects a claude-code ask to a device without the ask capability for claude-
     ))->toThrow(CompanionAgentMissingException::class);
 
     expect(CompanionJob::query()->count())->toBe(0);
+});
+
+it('persists the chosen Claude Code effort, sends effort_id in the job payload, and rejects efforts the device does not report', function () {
+    Queue::fake();
+
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'Claude-Effort-Mac',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::ClaudeCode->value, 'version' => '2.1.341', 'capabilities' => ['ask']],
+        ],
+        'agent_models' => [
+            CompanionAgentCli::ClaudeCode->value => [
+                'current_model_id' => 'opus',
+                'models' => [['id' => 'opus', 'name' => 'Opus 5.5']],
+                'current_effort_id' => 'medium',
+                'efforts' => [
+                    ['id' => 'medium', 'name' => 'Medium'],
+                    ['id' => 'high', 'name' => 'High'],
+                ],
+            ],
+        ],
+    ]);
+
+    $conversation = app(StartAiConversationAction::class)($owner, $project, $device, null, AgentKind::ClaudeCode, 'high');
+
+    expect($conversation->agent_effort_id)->toBe('high');
+
+    app(SelectAiConversationEffortAction::class)($conversation, $owner, 'medium');
+
+    expect($conversation->fresh()->agent_effort_id)->toBe('medium');
+
+    expect(fn () => app(SelectAiConversationEffortAction::class)($conversation->fresh(), $owner, 'max'))
+        ->toThrow(InvalidAgentEffortException::class);
+
+    $pendingReply = app(SendAiMessageAction::class)($conversation->fresh(), $owner, 'Use Claude Code');
+    $job = CompanionJob::query()->where('payload->ai_message_id', $pendingReply->id)->firstOrFail();
+
+    expect($job->payload)->toMatchArray(['agent' => CompanionAgentCli::ClaudeCode->value, 'effort_id' => 'medium']);
 });

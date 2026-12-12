@@ -220,6 +220,45 @@ class CompanionDevice extends Model
         ));
     }
 
+    /**
+     * @return list<array{id: string, name: string}>
+     */
+    public function agentEfforts(CompanionAgentCli $cli): array
+    {
+        $entry = ($this->agent_models ?? [])[$cli->value] ?? null;
+
+        if (! is_array($entry) || ! is_array($entry['efforts'] ?? null)) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            $entry['efforts'],
+            static fn (mixed $effort): bool => is_array($effort)
+                && is_string($effort['id'] ?? null)
+                && is_string($effort['name'] ?? null),
+        ));
+    }
+
+    public function hasAgentEffort(CompanionAgentCli $cli, string $effortId): bool
+    {
+        return collect($this->agentEfforts($cli))->contains(
+            static fn (array $effort): bool => $effort['id'] === $effortId,
+        );
+    }
+
+    public function defaultAgentEffortId(CompanionAgentCli $cli): ?string
+    {
+        $entry = ($this->agent_models ?? [])[$cli->value] ?? null;
+
+        if (! is_array($entry) || ! is_string($entry['current_effort_id'] ?? null)) {
+            return null;
+        }
+
+        $currentId = trim($entry['current_effort_id']);
+
+        return $currentId !== '' ? $currentId : null;
+    }
+
     public function defaultAgentModelId(CompanionAgentCli $cli): ?string
     {
         $entry = ($this->agent_models ?? [])[$cli->value] ?? null;
@@ -299,8 +338,10 @@ class CompanionDevice extends Model
 
             $hasModels = (bool) ($agent['has_models'] ?? array_key_exists('models', $agent));
             $hasCurrentModelId = (bool) ($agent['has_current_model_id'] ?? array_key_exists('current_model_id', $agent));
+            $hasEfforts = (bool) ($agent['has_efforts'] ?? array_key_exists('efforts', $agent));
+            $hasCurrentEffortId = (bool) ($agent['has_current_effort_id'] ?? array_key_exists('current_effort_id', $agent));
 
-            if (! $hasModels && ! $hasCurrentModelId) {
+            if (! $hasModels && ! $hasCurrentModelId && ! $hasEfforts && ! $hasCurrentEffortId) {
                 continue;
             }
 
@@ -321,9 +362,25 @@ class CompanionDevice extends Model
                 ? $candidateCurrentId
                 : null;
 
+            $existingEfforts = is_array($existingEntry['efforts'] ?? null) ? $existingEntry['efforts'] : [];
+            $nextEfforts = $hasEfforts && is_array($agent['efforts'] ?? null)
+                ? $agent['efforts']
+                : $existingEfforts;
+
+            $candidateEffortId = $hasCurrentEffortId
+                ? ($agent['current_effort_id'] ?? null)
+                : ($existingEntry['current_effort_id'] ?? null);
+
+            $validEffortIds = array_column($nextEfforts, 'id');
+            $nextCurrentEffortId = is_string($candidateEffortId) && in_array($candidateEffortId, $validEffortIds, true)
+                ? $candidateEffortId
+                : null;
+
             $mergedAgentModels[$agentName] = [
                 'current_model_id' => $nextCurrentId,
                 'models' => array_values($nextModels),
+                'current_effort_id' => $nextCurrentEffortId,
+                'efforts' => array_values($nextEfforts),
             ];
         }
 

@@ -23,6 +23,14 @@ enum AgentKind: string
         };
     }
 
+    public function supportsAskEfforts(): bool
+    {
+        return match ($this) {
+            self::Antigravity => false,
+            self::ClaudeCode => true,
+        };
+    }
+
     public function supportsAskModels(): bool
     {
         return match ($this) {

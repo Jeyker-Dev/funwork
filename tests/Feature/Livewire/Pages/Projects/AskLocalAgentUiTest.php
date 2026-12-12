@@ -490,3 +490,46 @@ it('still lists an Antigravity entry without a capabilities key as an Ask source
         ->assertSee('Antigravity · Legacy-Companion')
         ->assertSeeHtml("selectSource('device:{$device->id}')");
 });
+
+it('shows the Claude Code effort selector, keeps the chosen effort for the next ask, and hides it for Antigravity', function () {
+    Queue::fake();
+
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'Claude-Effort-UI',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20'],
+            ['name' => CompanionAgentCli::ClaudeCode->value, 'version' => '2.1.341', 'capabilities' => ['ask']],
+        ],
+        'agent_models' => [
+            CompanionAgentCli::ClaudeCode->value => [
+                'current_model_id' => 'opus',
+                'models' => [['id' => 'opus', 'name' => 'Opus 5.5']],
+                'current_effort_id' => 'medium',
+                'efforts' => [
+                    ['id' => 'low', 'name' => 'Low'],
+                    ['id' => 'medium', 'name' => 'Medium'],
+                    ['id' => 'high', 'name' => 'High'],
+                ],
+            ],
+        ],
+    ]);
+
+    $claudeKey = 'device:'.$device->id.':'.CompanionAgentCli::ClaudeCode->value;
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project])
+        ->call('selectSource', $claudeKey)
+        ->assertSeeHtml('data-test="ask-claude-effort-selector"')
+        ->call('selectAgentEffort', 'high')
+        ->assertSet('selectedEffortId', 'high')
+        ->assertSee('High');
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project])
+        ->call('selectSource', 'device:'.$device->id)
+        ->assertDontSeeHtml('data-test="ask-claude-effort-selector"');
+});
