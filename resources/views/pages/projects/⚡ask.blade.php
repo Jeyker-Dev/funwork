@@ -1409,7 +1409,7 @@ class extends Component
                                             <div class="flex items-center gap-2 text-xs text-ink-muted">
                                                 <flux:icon.computer-desktop variant="micro" class="size-3.5 text-accent-content shrink-0" aria-hidden="true" />
                                                 <span class="font-medium text-ink truncate">
-                                                    {{ \App\Support\AgentModelCatalog::formatHeaderLabel($message->model, (string) $message->device_label, $message->companionDevice) }}
+                                                    {{ \App\Support\AgentModelCatalog::formatHeaderLabel($message->model, (string) $message->device_label, $message->companionDevice, $this->activeConversation?->companionAgentKind() ?? \App\Enums\AgentKind::Antigravity) }}
                                                 </span>
                                                 @if ($message->status->isPending())
                                                     <span class="size-1.5 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none shrink-0" aria-hidden="true"></span>

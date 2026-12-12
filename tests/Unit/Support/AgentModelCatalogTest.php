@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\AgentKind;
 use App\Enums\CompanionAgentCli;
 use App\Models\CompanionDevice;
 use App\Support\AgentModelCatalog;
@@ -81,4 +82,37 @@ it('formats assistant message header labels with family, effort, and device', fu
         ->toBe('Antigravity on MacBook-Pro')
         ->and(AgentModelCatalog::formatHeaderLabel(null, 'MacBook-Pro', $device))
         ->toBe('Antigravity on MacBook-Pro');
+});
+
+it('formats Claude Code assistant message header labels using reported model name or raw id fallback', function () {
+    $device = new CompanionDevice([
+        'name' => 'MacBook-Pro',
+        'agent_models' => [
+            CompanionAgentCli::Antigravity->value => [
+                'current_model_id' => 'haiku',
+                'models' => [
+                    ['id' => 'haiku', 'name' => 'Wrong Antigravity Name'],
+                ],
+            ],
+            CompanionAgentCli::ClaudeCode->value => [
+                'current_model_id' => 'haiku',
+                'models' => [
+                    ['id' => 'haiku', 'name' => 'Haiku 5.5'],
+                ],
+            ],
+        ],
+    ]);
+
+    expect(AgentModelCatalog::formatHeaderLabel(null, 'MacBook-Pro', $device, AgentKind::ClaudeCode))
+        ->toBe('Claude Code on MacBook-Pro')
+        ->and(AgentModelCatalog::formatHeaderLabel('', 'MacBook-Pro', $device, AgentKind::ClaudeCode))
+        ->toBe('Claude Code on MacBook-Pro')
+        ->and(AgentModelCatalog::formatHeaderLabel('Antigravity', 'MacBook-Pro', $device, AgentKind::ClaudeCode))
+        ->toBe('Claude Code on MacBook-Pro')
+        ->and(AgentModelCatalog::formatHeaderLabel('haiku', 'MacBook-Pro', $device, AgentKind::ClaudeCode))
+        ->toBe('Claude Code · Haiku 5.5 on MacBook-Pro')
+        ->and(AgentModelCatalog::formatHeaderLabel('claude-sonnet-4-5', 'MacBook-Pro', $device, AgentKind::ClaudeCode))
+        ->toBe('Claude Code · claude-sonnet-4-5 on MacBook-Pro')
+        ->and(AgentModelCatalog::formatHeaderLabel('haiku', 'MacBook-Pro', null, AgentKind::ClaudeCode))
+        ->toBe('Claude Code · haiku on MacBook-Pro');
 });

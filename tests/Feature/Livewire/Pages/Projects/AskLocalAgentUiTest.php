@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\AgentKind;
 use App\Enums\AiMessageRole;
 use App\Enums\AiMessageStatus;
 use App\Enums\CompanionAgentCli;
@@ -572,4 +573,66 @@ it('shows a flat model selector for Claude Code, keeps the chosen model in the n
     $job = CompanionJob::query()->latest('id')->firstOrFail();
 
     expect($job->payload)->toMatchArray(['agent' => CompanionAgentCli::ClaudeCode->value, 'model_id' => 'haiku']);
+});
+
+it('displays Claude Code header label for assistant messages in a claude-code conversation', function () {
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'MacBook-Pro',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::ClaudeCode->value, 'version' => '2.1.341', 'capabilities' => ['ask']],
+        ],
+        'agent_models' => [
+            CompanionAgentCli::ClaudeCode->value => [
+                'current_model_id' => 'haiku',
+                'models' => [
+                    ['id' => 'haiku', 'name' => 'Haiku 5.5'],
+                ],
+            ],
+        ],
+    ]);
+
+    $conversation = AiConversation::factory()->create([
+        'user_id' => $owner->id,
+        'project_id' => $project->id,
+        'companion_device_id' => $device->id,
+        'companion_agent' => AgentKind::ClaudeCode->value,
+    ]);
+
+    AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::User,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'Check Claude Code header',
+    ]);
+
+    AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'companion_device_id' => $device->id,
+        'role' => AiMessageRole::Assistant,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'Answer from Haiku.',
+        'model' => 'haiku',
+        'device_label' => 'MacBook-Pro',
+    ]);
+
+    AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'companion_device_id' => $device->id,
+        'role' => AiMessageRole::Assistant,
+        'status' => AiMessageStatus::Pending,
+        'content' => '',
+        'model' => null,
+        'device_label' => 'MacBook-Pro',
+    ]);
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
+        ->assertSee('Claude Code · Haiku 5.5 on MacBook-Pro')
+        ->assertSee('Claude Code on MacBook-Pro')
+        ->assertDontSee('Antigravity on MacBook-Pro');
 });

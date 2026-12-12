@@ -2,7 +2,7 @@
 
 namespace App\Support;
 
-use App\Enums\CompanionAgentCli;
+use App\Enums\AgentKind;
 use App\Models\AiMessage;
 use App\Models\CompanionDevice;
 
@@ -240,15 +240,23 @@ class AgentModelCatalog
         ?string $model,
         string $deviceLabel,
         ?CompanionDevice $device = null,
+        AgentKind $agent = AgentKind::Antigravity,
     ): string {
+        $agentLabel = $agent->label();
+
         if ($model === null || trim($model) === '' || $model === AiMessage::ANTIGRAVITY_MODEL_LABEL) {
-            return "Antigravity on {$deviceLabel}";
+            return "{$agentLabel} on {$deviceLabel}";
         }
 
-        $reportedModel = $device?->findAgentModel(CompanionAgentCli::Antigravity, $model);
-        $modelLabel = self::formatDisplayLabel($model, $reportedModel['name'] ?? null);
+        $reportedModel = $device?->findAgentModel($agent->toCompanionAgentCli(), $model);
+        $reportedName = $reportedModel['name'] ?? null;
 
-        return "Antigravity · {$modelLabel} on {$deviceLabel}";
+        $modelLabel = match ($agent) {
+            AgentKind::Antigravity => self::formatDisplayLabel($model, $reportedName),
+            AgentKind::ClaudeCode => filled($reportedName) ? $reportedName : trim($model),
+        };
+
+        return "{$agentLabel} · {$modelLabel} on {$deviceLabel}";
     }
 
     public static function formatDurationMs(int $milliseconds): string
