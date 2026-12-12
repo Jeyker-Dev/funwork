@@ -45,7 +45,7 @@ new class extends Component {
         </flux:modal.trigger>
     @endif
 
-    <flux:modal name="create-project" class="w-[calc(100vw-2rem)] max-w-xl">
+    <flux:modal name="create-project" class="w-[calc(100vw-2rem)] max-w-2xl">
         <form wire:submit.prevent="save">
             <div class="space-y-6">
                 <div>
@@ -58,18 +58,16 @@ new class extends Component {
                     </flux:text>
                 </div>
 
-                <div class="flex flex-col md:flex-row md:items-center justify-between w-full gap-4 md:gap-0">
-                    <div class="md:w-6/12">
-                        <flux:input label="Project Name" placeholder="Example: Q3 Brand Expansion" wire:model="form.name"/>
-                    </div>
+                <div>
+                    <flux:input label="Project Name" placeholder="Example: Q3 Brand Expansion" wire:model="form.name"/>
+                </div>
 
-                    <div class="">
-                        <flux:radio.group label="Icon" wire:model="form.icon" class="grid grid-cols-6 sm:grid-cols-9 gap-2">
+                <div>
+                    <flux:radio.group label="Icon" variant="buttons" wire:model="form.icon" class="grid grid-cols-6 sm:grid-cols-9 md:grid-cols-12 gap-2 max-h-48 overflow-y-auto p-1">
                             @foreach (\App\Models\Project::SUPPORTED_ICONS as $iconName)
                                 <flux:radio :icon="$iconName" :value="$iconName" :aria-label="\Illuminate\Support\Str::headline($iconName)" :title="\Illuminate\Support\Str::headline($iconName)"/>
                             @endforeach
                         </flux:radio.group>
-                    </div>
                 </div>
 
                 <div>

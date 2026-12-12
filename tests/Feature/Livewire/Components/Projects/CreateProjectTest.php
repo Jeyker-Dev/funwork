@@ -164,3 +164,18 @@ test('offers every supported project icon in the create modal', function () {
 
     expect(Project::SUPPORTED_ICONS)->toContain('musical-note', 'film', 'camera');
 });
+
+test('renders the graphic of every icon option in the create modal', function () {
+    $user = User::factory()->create();
+
+    $html = Livewire::actingAs($user)
+        ->test('projects.create-project', ['elementName' => ''])
+        ->html();
+
+    foreach (Project::SUPPORTED_ICONS as $icon) {
+        preg_match('/<(button|ui-radio)\b[^>]*value="'.preg_quote($icon, '/').'".*?<\/\1>/s', $html, $option);
+
+        expect($option)->not->toBeEmpty()
+            ->and($option[0])->toContain('<svg');
+    }
+});
