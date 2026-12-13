@@ -18,6 +18,10 @@ class AppendAgentRunEventsAction
 
     public const int MAX_ATTEMPTS_PER_MINUTE = 120;
 
+    public function __construct(
+        private readonly ApplyAgentRunPlanAction $applyAgentRunPlan,
+    ) {}
+
     /**
      * @param  list<array{sequence: int, type: string, payload: array<string, mixed>}>  $events
      * @return array{appended: int, last_sequence: int, run_status: AgentRunStatus}
@@ -46,6 +50,7 @@ class AppendAgentRunEventsAction
             $now = now();
             $rows = [];
             $sessionTitle = null;
+            $planPayloads = [];
 
             foreach ($events as $event) {
                 $sequence = $event['sequence'];
@@ -67,6 +72,10 @@ class AppendAgentRunEventsAction
                     if ($trimmedTitle !== '') {
                         $sessionTitle = mb_substr($trimmedTitle, 0, AgentRun::MAX_SESSION_TITLE_LENGTH);
                     }
+                }
+
+                if ($event['type'] === AgentRunEvent::TYPE_PLAN) {
+                    $planPayloads[] = $event['payload'];
                 }
 
                 $rows[] = [
@@ -94,6 +103,8 @@ class AppendAgentRunEventsAction
             if ($runUpdates !== []) {
                 $run->update($runUpdates);
             }
+
+            ($this->applyAgentRunPlan)($run, $planPayloads);
 
             return [
                 'appended' => count($rows),

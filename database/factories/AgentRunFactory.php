@@ -30,6 +30,7 @@ class AgentRunFactory extends Factory
             'status' => AgentRunStatus::Pending,
             'branch_name' => 'keystone/run-'.fake()->unique()->numberBetween(1, 99999),
             'acp_session_title' => null,
+            'plan_extras' => null,
             'stop_reason' => null,
             'usage' => null,
             'diff_stat' => null,

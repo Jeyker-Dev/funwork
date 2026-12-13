@@ -24,6 +24,8 @@ class AgentRunEvent extends Model
 
     public const int MAX_BATCH_SIZE = 100;
 
+    public const string TYPE_PLAN = 'plan';
+
     /**
      * @var list<string>
      */
@@ -34,6 +36,7 @@ class AgentRunEvent extends Model
         'tool_call_update',
         'usage',
         'session_info',
+        self::TYPE_PLAN,
     ];
 
     public $timestamps = false;

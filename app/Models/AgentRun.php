@@ -22,6 +22,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'status',
     'branch_name',
     'acp_session_title',
+    'plan_extras',
     'stop_reason',
     'usage',
     'diff_stat',
@@ -56,6 +57,7 @@ class AgentRun extends Model
         return [
             'agent' => AgentKind::class,
             'status' => AgentRunStatus::class,
+            'plan_extras' => 'array',
             'usage' => 'array',
             'diff_stat' => 'array',
             'started_at' => 'datetime',

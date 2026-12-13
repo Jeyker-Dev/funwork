@@ -2,21 +2,28 @@
 
 namespace App\Support;
 
+use App\Enums\AcpPlanEntryStatus;
 use App\Enums\AgentPermissionStatus;
+use App\Enums\TaskStepStatus;
 use App\Models\AgentRun;
 use App\Models\AgentRunEvent;
 use App\Models\AgentRunPermission;
+use App\Models\TaskStep;
 
 class AgentRunPresenter
 {
     /**
-     * Build view data for the run timeline, usage, pending approvals, and diff.
+     * Build view data for the run timeline, usage, plan, pending approvals, and diff.
      *
      * @return array{
      *     sessionTitle: ?string,
      *     totalTokens: ?int,
      *     timeline: list<array<string, mixed>>,
      *     pendingPermissions: list<AgentRunPermission>,
+     *     plan: array{
+     *         steps: list<array{id: int, title: string, status: TaskStepStatus, completedByRunId: ?int}>,
+     *         extras: list<array{content: string, priority: ?string, status: TaskStepStatus}>,
+     *     },
      *     diff: array{
      *         lines: list<array{type: string, content: string}>,
      *         files: list<array{path: string, insertions: int, deletions: int}>,
@@ -104,6 +111,12 @@ class AgentRunPresenter
 
             if ($event->type === 'tool_call' || $event->type === 'tool_call_update') {
                 $this->mergeToolCall($timeline, $toolIndexes, $event, $payload);
+
+                continue;
+            }
+
+            if ($event->type === AgentRunEvent::TYPE_PLAN) {
+                continue;
             }
         }
 
@@ -122,7 +135,57 @@ class AgentRunPresenter
             'totalTokens' => $this->totalTokens($usage),
             'timeline' => $timeline,
             'pendingPermissions' => $pendingPermissions,
+            'plan' => $this->presentPlan($run),
             'diff' => $this->parseDiff($run->diff),
+        ];
+    }
+
+    /**
+     * @return array{
+     *     steps: list<array{id: int, title: string, status: TaskStepStatus, completedByRunId: ?int}>,
+     *     extras: list<array{content: string, priority: ?string, status: TaskStepStatus}>,
+     * }
+     */
+    private function presentPlan(AgentRun $run): array
+    {
+        $steps = ($run->task?->steps ?? collect())
+            ->map(static fn (TaskStep $step): array => [
+                'id' => $step->id,
+                'title' => $step->title,
+                'status' => $step->status,
+                'completedByRunId' => $step->completed_by_run_id,
+            ])
+            ->values()
+            ->all();
+
+        $rawExtras = is_array($run->plan_extras) ? $run->plan_extras : [];
+        $extras = [];
+
+        foreach ($rawExtras as $entry) {
+            if (! is_array($entry) || ! is_string($entry['content'] ?? null)) {
+                continue;
+            }
+
+            $content = trim($entry['content']);
+            if ($content === '') {
+                continue;
+            }
+
+            $rawPriority = $entry['priority'] ?? null;
+            $rawStatus = $entry['status'] ?? null;
+
+            $extras[] = [
+                'content' => $content,
+                'priority' => is_string($rawPriority) && trim($rawPriority) !== '' ? trim($rawPriority) : null,
+                'status' => is_string($rawStatus)
+                    ? (AcpPlanEntryStatus::tryFrom(trim($rawStatus))?->toTaskStepStatus() ?? TaskStepStatus::Pending)
+                    : TaskStepStatus::Pending,
+            ];
+        }
+
+        return [
+            'steps' => $steps,
+            'extras' => $extras,
         ];
     }
 

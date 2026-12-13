@@ -4,6 +4,7 @@ use App\Actions\Companion\CancelAgentRunAction;
 use App\Actions\Companion\DecideAgentRunPermissionAction;
 use App\Enums\AgentPermissionStatus;
 use App\Enums\AgentRunStatus;
+use App\Enums\TaskStepStatus;
 use App\Exceptions\BusinessRuleException;
 use App\Models\AgentRun;
 use App\Models\Project;
@@ -71,6 +72,7 @@ class extends Component
                 'companionDevice:id,name,platform,companion_version',
                 'events',
                 'permissions',
+                'task.steps',
             ])
             ->findOrFail($this->runId);
     }
@@ -202,6 +204,7 @@ class extends Component
     $viewData = $this->viewData;
     $timeline = $viewData['timeline'];
     $pendingPermissions = $viewData['pendingPermissions'];
+    $plan = $viewData['plan'];
     $diff = $viewData['diff'];
     $diffStat = is_array($run->diff_stat) ? $run->diff_stat : null;
     $diffFilesCount = $diffStat['files'] ?? $diffStat['files_changed'] ?? count($diff['files']);
@@ -704,6 +707,85 @@ class extends Component
                     <p class="text-sm text-ink whitespace-pre-wrap break-words">{{ $run->failure_reason }}</p>
                 </div>
             @endif
+
+            {{-- Plan Card --}}
+            <div class="bg-surface-card rounded-2xl border border-ghost shadow-ambient p-5 space-y-4 min-w-0">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                        {{ __('Plan') }}
+                    </h2>
+
+                    @if ($plan['steps'] !== [])
+                        <span class="px-2 py-0.5 rounded-full text-xs font-medium bg-surface-high text-ink-muted tabular-nums">
+                            {{ count($plan['steps']) }}
+                        </span>
+                    @endif
+                </div>
+
+                @if ($plan['steps'] === [] && $plan['extras'] === [])
+                    <p class="text-sm text-ink-muted">
+                        {{ __('No steps for this task yet.') }}
+                    </p>
+                @else
+                    @if ($plan['steps'] !== [])
+                        <ol aria-label="{{ __('Plan steps') }}" class="space-y-2">
+                            @foreach ($plan['steps'] as $step)
+                                <li
+                                    wire:key="run-plan-step-{{ $step['id'] }}"
+                                    class="flex items-start justify-between gap-2.5 p-2.5 rounded-lg bg-surface-low/60 min-w-0"
+                                >
+                                    <div class="flex items-start gap-2 min-w-0 flex-1">
+                                        <span class="w-4 text-xs font-mono font-medium text-ink-muted tabular-nums shrink-0 pt-0.5">
+                                            {{ $loop->iteration }}
+                                        </span>
+                                        <span class="text-sm font-medium text-ink min-w-0 break-words">
+                                            {{ $step['title'] }}
+                                        </span>
+                                    </div>
+
+                                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 {{ $step['status']->chipClasses() }}">
+                                        @if ($step['status'] === TaskStepStatus::Running)
+                                            <span class="size-1.5 rounded-full bg-brand shrink-0" aria-hidden="true"></span>
+                                        @elseif ($step['status'] === TaskStepStatus::Done)
+                                            <flux:icon name="check" class="size-3 shrink-0" aria-hidden="true" />
+                                        @endif
+                                        <span>{{ __($step['status']->label()) }}</span>
+                                    </span>
+                                </li>
+                            @endforeach
+                        </ol>
+                    @endif
+
+                    @if ($plan['extras'] !== [])
+                        <ul aria-label="{{ __('Extra plan items') }}" class="space-y-2">
+                            @foreach ($plan['extras'] as $extraIndex => $extra)
+                                <li
+                                    wire:key="run-plan-extra-{{ $extraIndex }}"
+                                    class="flex items-start justify-between gap-2.5 p-2.5 rounded-lg bg-surface-low/60 min-w-0"
+                                >
+                                    <div class="min-w-0 flex-1 space-y-1">
+                                        <span class="text-sm text-ink block min-w-0 break-words">
+                                            {{ $extra['content'] }}
+                                        </span>
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface-high text-ink-muted">
+                                            {{ __('Extra') }}
+                                        </span>
+                                    </div>
+
+                                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 {{ $extra['status']->chipClasses() }}">
+                                        @if ($extra['status'] === TaskStepStatus::Running)
+                                            <span class="size-1.5 rounded-full bg-brand shrink-0" aria-hidden="true"></span>
+                                        @elseif ($extra['status'] === TaskStepStatus::Done)
+                                            <flux:icon name="check" class="size-3 shrink-0" aria-hidden="true" />
+                                        @endif
+                                        <span>{{ __($extra['status']->label()) }}</span>
+                                    </span>
+                                </li>
+                            @endforeach
+                        </ul>
+                    @endif
+                @endif
+            </div>
 
             {{-- Changes Card --}}
             <div class="bg-surface-card rounded-2xl border border-ghost shadow-ambient p-5 space-y-4 min-w-0">
