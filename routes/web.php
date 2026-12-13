@@ -76,6 +76,9 @@ Route::middleware(['auth', 'verified', RememberLastVisitedProject::class])->grou
     Route::livewire('/projects/{project}/ask/{conversation?}', 'pages::projects.ask')
         ->can('view', 'project')
         ->name('project.ask');
+    Route::livewire('/projects/{project}/runs', 'pages::projects.runs.index')
+        ->can('view', 'project')
+        ->name('project.runs');
     Route::livewire('/projects/{project}/history', 'pages::projects.history.index')
         ->can('view', 'project')
         ->name('project.history');

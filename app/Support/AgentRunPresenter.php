@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Enums\AcpPlanEntryStatus;
 use App\Enums\AgentPermissionStatus;
+use App\Enums\AgentRunStatus;
 use App\Enums\TaskStepStatus;
 use App\Models\AgentRun;
 use App\Models\AgentRunEvent;
@@ -12,6 +13,89 @@ use App\Models\TaskStep;
 
 class AgentRunPresenter
 {
+    private const string DEFAULT_TOOL_KIND = 'execute';
+
+    /**
+     * Build summary metrics and labels for a run row on the project runs list.
+     *
+     * @return array{
+     *     statusLabel: string,
+     *     duration: ?string,
+     *     commandsCount: int,
+     *     filesChangedCount: ?int,
+     * }
+     */
+    public function listSummary(AgentRun $run): array
+    {
+        return [
+            'statusLabel' => $this->listStatusLabel($run->status),
+            'duration' => $this->durationText($run),
+            'commandsCount' => $this->commandsCount($run),
+            'filesChangedCount' => $this->filesChangedCount($run),
+        ];
+    }
+
+    public function listStatusLabel(AgentRunStatus $status): string
+    {
+        return match ($status) {
+            AgentRunStatus::AwaitingApproval => 'Waiting for approval',
+            default => $status->label(),
+        };
+    }
+
+    private function durationText(AgentRun $run): ?string
+    {
+        if ($run->started_at !== null && $run->finished_at !== null) {
+            return $run->formattedDuration();
+        }
+
+        if ($run->started_at !== null && $run->isActive()) {
+            return $run->formattedElapsedDuration();
+        }
+
+        return null;
+    }
+
+    private function commandsCount(AgentRun $run): int
+    {
+        $resolvedKinds = [];
+
+        foreach ($run->events as $event) {
+            if ($event->type !== 'tool_call' && $event->type !== 'tool_call_update') {
+                continue;
+            }
+
+            $payload = is_array($event->payload) ? $event->payload : [];
+            $resolved = $this->resolveToolCallMeta($event, $payload);
+            $lookupKey = $resolved['lookupKey'];
+
+            if ($resolved['kind'] !== null || ! isset($resolvedKinds[$lookupKey])) {
+                $resolvedKinds[$lookupKey] = $resolved['kind'] ?? self::DEFAULT_TOOL_KIND;
+            }
+        }
+
+        return count(array_filter(
+            $resolvedKinds,
+            static fn (string $kind): bool => $kind === self::DEFAULT_TOOL_KIND,
+        ));
+    }
+
+    private function filesChangedCount(AgentRun $run): ?int
+    {
+        $diffStat = is_array($run->diff_stat) ? $run->diff_stat : null;
+        if ($diffStat === null) {
+            return null;
+        }
+
+        foreach (['files', 'files_changed'] as $key) {
+            if (is_numeric($diffStat[$key] ?? null)) {
+                return (int) $diffStat[$key];
+            }
+        }
+
+        return null;
+    }
+
     /**
      * Build view data for the run timeline, usage, plan, pending approvals, and diff.
      *
@@ -248,19 +332,36 @@ class AgentRunPresenter
     }
 
     /**
+     * @param  array<string, mixed>  $payload
+     * @return array{toolCallId: ?string, lookupKey: string, kind: ?string}
+     */
+    private function resolveToolCallMeta(AgentRunEvent $event, array $payload): array
+    {
+        $rawCallId = $payload['toolCallId'] ?? null;
+        $toolCallId = is_string($rawCallId) && $rawCallId !== '' ? $rawCallId : null;
+        $lookupKey = $toolCallId ?? 'seq-'.$event->sequence;
+        $kind = is_string($payload['kind'] ?? null) && trim($payload['kind']) !== ''
+            ? strtolower(trim($payload['kind']))
+            : null;
+
+        return [
+            'toolCallId' => $toolCallId,
+            'lookupKey' => $lookupKey,
+            'kind' => $kind,
+        ];
+    }
+
+    /**
      * @param  list<array<string, mixed>>  $timeline
      * @param  array<string, int>  $toolIndexes
      * @param  array<string, mixed>  $payload
      */
     private function mergeToolCall(array &$timeline, array &$toolIndexes, AgentRunEvent $event, array $payload): void
     {
-        $rawCallId = $payload['toolCallId'] ?? null;
-        $toolCallId = is_string($rawCallId) && $rawCallId !== '' ? $rawCallId : null;
-        $lookupKey = $toolCallId ?? 'seq-'.$event->sequence;
-
-        $kind = is_string($payload['kind'] ?? null) && trim($payload['kind']) !== ''
-            ? strtolower(trim($payload['kind']))
-            : null;
+        $meta = $this->resolveToolCallMeta($event, $payload);
+        $toolCallId = $meta['toolCallId'];
+        $lookupKey = $meta['lookupKey'];
+        $kind = $meta['kind'];
         $title = $this->extractToolTitle($payload);
         $rawStatus = is_string($payload['status'] ?? null) && trim($payload['status']) !== ''
             ? strtolower(trim($payload['status']))
@@ -293,7 +394,7 @@ class AgentRunPresenter
             'type' => 'tool_call',
             'key' => 'tool-'.$lookupKey,
             'toolCallId' => $toolCallId ?? $lookupKey,
-            'kind' => $kind ?? 'execute',
+            'kind' => $kind ?? self::DEFAULT_TOOL_KIND,
             'title' => $title ?? 'Tool call',
             'statusKey' => $resolvedStatus,
             'statusLabel' => $this->formatToolStatus($resolvedStatus),

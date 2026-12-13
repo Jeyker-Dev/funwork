@@ -384,6 +384,7 @@ class extends Component
             type="button"
             wire:click="setTab('activity')"
             data-test="tab-activity"
+            aria-controls="run-activity-panel"
             @class([
                 'inline-flex items-center gap-2 pb-3 text-sm font-semibold border-b-2 transition-colors cursor-pointer max-md:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
                 'border-brand text-ink' => $tab === 'activity',
@@ -400,6 +401,7 @@ class extends Component
             type="button"
             wire:click="setTab('diff')"
             data-test="tab-diff"
+            aria-controls="run-diff-panel"
             @class([
                 'inline-flex items-center gap-2 pb-3 text-sm font-semibold border-b-2 transition-colors cursor-pointer max-md:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
                 'border-brand text-ink' => $tab === 'diff',
@@ -421,6 +423,7 @@ class extends Component
         {{-- Left Column: Activity or Diff --}}
         <section class="lg:col-span-8 space-y-4 min-w-0">
             @if ($tab === 'activity')
+                <div id="run-activity-panel" class="space-y-4 min-w-0">
                 <flux:error name="permission" />
 
                 @if ($run->started_at || $run->created_at)
@@ -659,7 +662,9 @@ class extends Component
                         </div>
                     </div>
                 @endforeach
+                </div>
             @else
+                <div id="run-diff-panel" class="space-y-4 min-w-0">
                 {{-- Diff Tab --}}
                 @if ($diff['isTruncated'])
                     <flux:callout variant="warning" icon="exclamation-triangle" inline>
@@ -694,6 +699,7 @@ class extends Component
                         </div>
                     </div>
                 @endif
+                </div>
             @endif
         </section>
 

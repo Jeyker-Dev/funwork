@@ -77,6 +77,15 @@
             >
                 {{ __('Ask') }}
             </flux:sidebar.item>
+
+            <flux:sidebar.item
+                icon="play-circle"
+                :href="route('project.runs', ['project' => $project])"
+                :current="request()->routeIs('project.runs')"
+                wire:navigate
+            >
+                {{ __('Runs') }}
+            </flux:sidebar.item>
         </flux:sidebar.group>
     </flux:sidebar.nav>
 
