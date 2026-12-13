@@ -1,15 +1,20 @@
 <?php
 
+use App\Enums\AgentKind;
 use App\Enums\AiMessageRole;
 use App\Enums\AiMessageStatus;
+use App\Enums\CompanionAgentCli;
 use App\Enums\RunBriefStatus;
 use App\Jobs\GenerateRunBriefDraftJob;
+use App\Models\AgentRun;
 use App\Models\AiConnection;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
+use App\Models\CompanionDevice;
 use App\Models\Project;
 use App\Models\RunBrief;
 use App\Models\Task;
+use App\Models\TaskStep;
 use App\Models\User;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
@@ -123,4 +128,136 @@ test('failed draft generation shows an error state and does not render as a read
         ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
         ->assertSee('Provider timed out.')
         ->assertDontSee('Confirm brief');
+});
+
+test('confirmed brief in ask shows Start run and renders picker with brief preview, while draft brief does not', function () {
+    $owner = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $owner->id]);
+    $task = Task::factory()->create([
+        'project_id' => $project->id,
+        'title' => 'Ship Execution Briefs',
+        'description' => 'Raw task description that should not replace the brief preview.',
+    ]);
+    TaskStep::factory()->for($task)->create(['title' => 'Write Pest specs', 'position' => 0]);
+    AiConnection::factory()->default()->create(['user_id' => $owner->id]);
+
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'ask-laptop',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20'],
+        ],
+    ]);
+
+    $conversation = AiConversation::factory()->forTask($task)->create([
+        'user_id' => $owner->id,
+    ]);
+    $citedMessage = AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::Assistant,
+        'status' => AiMessageStatus::Completed,
+    ]);
+
+    $draft = RunBrief::factory()->draft()->create([
+        'ai_conversation_id' => $conversation->id,
+        'task_id' => $task->id,
+        'content' => 'Draft brief instructions.',
+        'sources' => [$citedMessage->id],
+    ]);
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
+        ->assertDontSeeHtml('data-test="ask-start-run-button"')
+        ->assertDontSeeLivewire('projects.tasks.run-with-agent-modal');
+
+    $draft->update([
+        'status' => RunBriefStatus::Confirmed,
+        'confirmed_at' => now(),
+        'content' => 'Confirmed brief instructions for agent.',
+    ]);
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
+        ->assertSeeHtml('data-test="ask-start-run-button"')
+        ->assertSee('Start run')
+        ->assertSeeLivewire('projects.tasks.run-with-agent-modal');
+
+    $modal = Livewire::actingAs($owner)
+        ->test('projects.tasks.run-with-agent-modal', [
+            'project' => $project,
+            'task' => $task,
+            'runBriefId' => $draft->id,
+            'conversationId' => $conversation->id,
+        ])
+        ->assertSee('Confirmed brief instructions for agent.')
+        ->assertDontSee('Raw task description that should not replace the brief preview.');
+
+    $modal->set('deviceId', $device->id)
+        ->call('startRun')
+        ->assertHasNoErrors();
+
+    $run = AgentRun::query()->where('task_id', $task->id)->firstOrFail();
+
+    expect($run->brief)->toMatchArray([
+        'run_brief_id' => $draft->id,
+        'ai_conversation_id' => $conversation->id,
+        'content' => 'Confirmed brief instructions for agent.',
+        'sources' => [$citedMessage->id],
+    ])
+        ->and($run->formattedPrompt())->toBe('Confirmed brief instructions for agent.')
+        ->and($run->agent)->toBe(AgentKind::Antigravity);
+});
+
+test('picker rejects starting a run with a draft brief or a brief from another conversation', function () {
+    $owner = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $owner->id]);
+    $task = Task::factory()->create(['project_id' => $project->id]);
+
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20'],
+        ],
+    ]);
+
+    $conversationA = AiConversation::factory()->forTask($task)->create(['user_id' => $owner->id]);
+    $conversationB = AiConversation::factory()->forTask($task)->create(['user_id' => $owner->id]);
+
+    $draftBrief = RunBrief::factory()->draft()->create([
+        'ai_conversation_id' => $conversationA->id,
+        'task_id' => $task->id,
+        'content' => 'Unconfirmed draft brief.',
+    ]);
+
+    $otherConversationConfirmed = RunBrief::factory()->confirmed()->create([
+        'ai_conversation_id' => $conversationB->id,
+        'task_id' => $task->id,
+        'content' => 'Brief from conversation B.',
+    ]);
+
+    Livewire::actingAs($owner)
+        ->test('projects.tasks.run-with-agent-modal', [
+            'project' => $project,
+            'task' => $task,
+            'runBriefId' => $draftBrief->id,
+            'conversationId' => $conversationA->id,
+        ])
+        ->set('deviceId', $device->id)
+        ->call('startRun')
+        ->assertHasErrors(['runBrief']);
+
+    Livewire::actingAs($owner)
+        ->test('projects.tasks.run-with-agent-modal', [
+            'project' => $project,
+            'task' => $task,
+            'runBriefId' => $otherConversationConfirmed->id,
+            'conversationId' => $conversationA->id,
+        ])
+        ->set('deviceId', $device->id)
+        ->call('startRun')
+        ->assertHasErrors(['runBrief']);
+
+    expect(AgentRun::query()->count())->toBe(0);
 });

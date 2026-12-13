@@ -2,18 +2,23 @@
 
 namespace App\Actions\Companion;
 
+use App\Actions\RunBriefs\SnapshotRunBriefAction;
 use App\Enums\AgentKind;
 use App\Enums\AgentRunStatus;
 use App\Enums\CompanionJobStatus;
 use App\Enums\CompanionJobType;
+use App\Enums\RunBriefStatus;
 use App\Exceptions\Companion\CompanionAgentMissingException;
 use App\Exceptions\Companion\CompanionDeviceOfflineException;
 use App\Exceptions\Companion\CompanionDeviceRevokedException;
 use App\Exceptions\Companion\DeviceAlreadyHasActiveRunException;
 use App\Exceptions\Companion\ProjectNotLinkedToDeviceException;
+use App\Exceptions\RunBriefs\RunBriefNotConfirmedException;
+use App\Exceptions\RunBriefs\RunBriefTaskMismatchException;
 use App\Models\AgentRun;
 use App\Models\CompanionDevice;
 use App\Models\CompanionJob;
+use App\Models\RunBrief;
 use App\Models\Task;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -21,10 +26,32 @@ use Illuminate\Support\Facades\Gate;
 
 class StartAgentRunAction
 {
-    public function __invoke(User $user, Task $task, CompanionDevice $device, AgentKind $agent): AgentRun
-    {
+    public function __construct(
+        private readonly SnapshotRunBriefAction $snapshotRunBrief,
+    ) {}
+
+    public function __invoke(
+        User $user,
+        Task $task,
+        CompanionDevice $device,
+        AgentKind $agent,
+        ?RunBrief $runBrief = null,
+    ): AgentRun {
         Gate::forUser($user)->authorize('view', $task);
         Gate::forUser($user)->authorize('createJob', $device);
+
+        if ($runBrief instanceof RunBrief) {
+            $runBrief->loadMissing('conversation.project');
+            Gate::forUser($user)->authorize('view', $runBrief->conversation);
+
+            if ($runBrief->status !== RunBriefStatus::Confirmed) {
+                throw RunBriefNotConfirmedException::make();
+            }
+
+            if ($runBrief->task_id !== $task->id) {
+                throw RunBriefTaskMismatchException::make();
+            }
+        }
 
         $task->loadMissing('project');
 
@@ -44,7 +71,7 @@ class StartAgentRunAction
             throw CompanionAgentMissingException::forAgent($agent);
         }
 
-        return DB::transaction(function () use ($user, $task, $device, $agent): AgentRun {
+        return DB::transaction(function () use ($user, $task, $device, $agent, $runBrief): AgentRun {
             $lockedDevice = CompanionDevice::query()
                 ->whereKey($device->id)
                 ->lockForUpdate()
@@ -70,6 +97,10 @@ class StartAgentRunAction
             $run->update([
                 'branch_name' => AgentRun::BRANCH_PREFIX.$run->id,
             ]);
+
+            if ($runBrief instanceof RunBrief) {
+                $run = ($this->snapshotRunBrief)($run, $runBrief);
+            }
 
             CompanionJob::query()->create([
                 'companion_device_id' => $lockedDevice->id,

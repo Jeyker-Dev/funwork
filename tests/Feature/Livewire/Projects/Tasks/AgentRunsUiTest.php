@@ -31,7 +31,7 @@ function makeReadyDevice(User $user, Project $project, array $overrides = []): C
     ], $overrides));
 }
 
-it('shows Run with agent in the task panel, filters ready computers strictly, starts a run and redirects', function () {
+it('does not show Run with agent in the task panel, while the picker modal filters ready computers strictly, starts a run and redirects', function () {
     $this->freezeSecond();
 
     $user = User::factory()->create();
@@ -59,10 +59,9 @@ it('shows Run with agent in the task panel, filters ready computers strictly, st
         ->get(route('project.tasks', ['project' => $project, 'task' => $task->id]))
         ->assertOk()
         ->assertSeeLivewire('projects.tasks.task-detail-panel')
-        ->assertSee('Run with agent')
-        ->assertSeeHtml('data-test="run-with-agent-button"')
-        ->assertSeeHtml('aria-label="Run with agent"')
-        ->assertSeeLivewire('projects.tasks.run-with-agent-modal');
+        ->assertDontSeeHtml('data-test="run-with-agent-button"')
+        ->assertDontSeeHtml('aria-label="Run with agent"')
+        ->assertDontSeeLivewire('projects.tasks.run-with-agent-modal');
 
     $modal = Livewire::actingAs($user)
         ->test('projects.tasks.run-with-agent-modal', ['project' => $project, 'task' => $task])
@@ -137,7 +136,7 @@ it('shows an empty state in the task panel when the user has no runs for the tas
         ->test('projects.tasks.task-detail-panel', ['project' => $project, 'taskId' => $task->id])
         ->assertOk()
         ->assertSee('Agent runs')
-        ->assertSee('No runs yet. Start one with Run with agent.')
+        ->assertSee('No runs yet. Start one from a confirmed brief in Ask.')
         ->assertDontSee('keystone/run-other-user')
         ->assertDontSee('View all runs');
 });

@@ -155,6 +155,12 @@ class AgentRun extends Model
 
     public function formattedPrompt(): string
     {
+        $briefContent = is_array($this->brief) ? trim((string) ($this->brief['content'] ?? '')) : '';
+
+        if ($briefContent !== '') {
+            return $briefContent;
+        }
+
         $title = trim((string) $this->task?->title);
         $description = trim((string) $this->task?->description);
 

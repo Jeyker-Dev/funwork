@@ -140,6 +140,21 @@
         @endif
 
         <flux:error name="runBrief" />
+
+        <div class="flex flex-wrap items-center justify-end gap-2">
+            <flux:modal.trigger :name="'run-with-agent-'.$brief->task_id">
+                <flux:button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    icon="play"
+                    data-test="ask-start-run-button"
+                    class="max-md:min-h-11"
+                >
+                    {{ __('Start run') }}
+                </flux:button>
+            </flux:modal.trigger>
+        </div>
     @else
         <div class="rounded-xl border border-ghost bg-surface-card px-4 py-3 markdown-content text-sm min-w-0 max-w-full overflow-hidden">
             {{ \App\Support\AiReplyFormatter::toHtml($brief->content) }}

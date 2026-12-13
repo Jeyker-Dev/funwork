@@ -2016,4 +2016,20 @@ class extends Component
             </div>
         </div>
     </flux:modal>
+
+    @if (
+        $this->activeConversation !== null
+        && $this->linkedTask !== null
+        && $this->activeRunBrief instanceof \App\Models\RunBrief
+        && $this->activeRunBrief->status->isConfirmed()
+        && $this->activeRunBrief->task_id === $this->linkedTask->id
+    )
+        <livewire:projects.tasks.run-with-agent-modal
+            :project="$this->project"
+            :task="$this->linkedTask"
+            :run-brief-id="$this->activeRunBrief->id"
+            :conversation-id="$this->activeConversation->id"
+            :key="'run-with-agent-'.$this->linkedTask->id.'-'.$this->activeRunBrief->id"
+        />
+    @endif
 </div>

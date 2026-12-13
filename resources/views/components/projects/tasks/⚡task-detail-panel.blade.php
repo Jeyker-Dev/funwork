@@ -314,20 +314,6 @@ new class extends Component
                             <span class="hidden sm:inline">{{ __('Discuss in Ask') }}</span>
                         </flux:button>
 
-                        <flux:modal.trigger :name="'run-with-agent-'.$taskId">
-                            <flux:button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                icon="command-line"
-                                aria-label="{{ __('Run with agent') }}"
-                                data-test="run-with-agent-button"
-                                class="shrink-0 max-md:min-h-11 max-sm:min-w-11 max-sm:gap-0 max-sm:px-2.5"
-                            >
-                                <span class="hidden sm:inline">{{ __('Run with agent') }}</span>
-                            </flux:button>
-                        </flux:modal.trigger>
-
                         <button
                             type="button"
                             wire:click="close"
@@ -598,7 +584,7 @@ new class extends Component
 
                     @if($visibleRuns->isEmpty())
                         <p class="text-sm text-ink-subtle">
-                            {{ __('No runs yet. Start one with Run with agent.') }}
+                            {{ __('No runs yet. Start one from a confirmed brief in Ask.') }}
                         </p>
                     @else
                         <div class="space-y-1.5">
@@ -713,11 +699,5 @@ new class extends Component
         </form>
     </aside>
 </div>
-
-<livewire:projects.tasks.run-with-agent-modal
-    :project="$project"
-    :task="$task"
-    :key="'run-with-agent-'.$task->id"
-/>
 @endif
 </div>
