@@ -22,6 +22,7 @@ class extends Component
      */
     private const array FILTERABLE_STATUSES = [
         AgentRunStatus::AwaitingApproval->value,
+        AgentRunStatus::WaitingForUser->value,
         AgentRunStatus::Running->value,
         AgentRunStatus::Completed->value,
         AgentRunStatus::Failed->value,
@@ -29,15 +30,16 @@ class extends Component
     ];
 
     /**
-     * @var array<string, string>
+     * @var list<AgentRunStatus>
      */
-    private const array COUNT_LINE_LABELS = [
-        AgentRunStatus::AwaitingApproval->value => 'waiting for approval',
-        AgentRunStatus::Running->value => 'running',
-        AgentRunStatus::Pending->value => 'pending',
-        AgentRunStatus::Completed->value => 'completed',
-        AgentRunStatus::Failed->value => 'failed',
-        AgentRunStatus::Cancelled->value => 'cancelled',
+    private const array COUNT_LINE_STATUSES = [
+        AgentRunStatus::AwaitingApproval,
+        AgentRunStatus::WaitingForUser,
+        AgentRunStatus::Running,
+        AgentRunStatus::Pending,
+        AgentRunStatus::Completed,
+        AgentRunStatus::Failed,
+        AgentRunStatus::Cancelled,
     ];
 
     #[Locked]
@@ -108,11 +110,11 @@ class extends Component
      */
     private function buildCountSummary(Collection $countsByStatus): string
     {
-        return collect(self::COUNT_LINE_LABELS)
-            ->map(function (string $label, string $statusValue) use ($countsByStatus): ?string {
-                $count = (int) $countsByStatus->get($statusValue, 0);
+        return collect(self::COUNT_LINE_STATUSES)
+            ->map(function (AgentRunStatus $status) use ($countsByStatus): ?string {
+                $count = (int) $countsByStatus->get($status->value, 0);
 
-                return $count > 0 ? "{$count} {$label}" : null;
+                return $count > 0 ? $count.' '.strtolower($status->label()) : null;
             })
             ->filter()
             ->implode(' · ');
@@ -143,14 +145,19 @@ class extends Component
      */
     private function statusChips(): array
     {
-        return [
+        $chips = [
             ['value' => '', 'label' => 'All'],
-            ['value' => AgentRunStatus::AwaitingApproval->value, 'label' => 'Waiting for approval'],
-            ['value' => AgentRunStatus::Running->value, 'label' => 'Running'],
-            ['value' => AgentRunStatus::Completed->value, 'label' => 'Completed'],
-            ['value' => AgentRunStatus::Failed->value, 'label' => 'Failed'],
-            ['value' => AgentRunStatus::Cancelled->value, 'label' => 'Cancelled'],
         ];
+
+        foreach (self::FILTERABLE_STATUSES as $statusValue) {
+            $status = AgentRunStatus::from($statusValue);
+            $chips[] = [
+                'value' => $status->value,
+                'label' => $status->label(),
+            ];
+        }
+
+        return $chips;
     }
 
     /**
@@ -178,8 +185,12 @@ class extends Component
 
         return $query
             ->orderByRaw(
-                'CASE status WHEN ? THEN 0 WHEN ? THEN 1 ELSE 2 END ASC',
-                [AgentRunStatus::AwaitingApproval->value, AgentRunStatus::Running->value]
+                'CASE status WHEN ? THEN 0 WHEN ? THEN 1 WHEN ? THEN 2 ELSE 3 END ASC',
+                [
+                    AgentRunStatus::AwaitingApproval->value,
+                    AgentRunStatus::WaitingForUser->value,
+                    AgentRunStatus::Running->value,
+                ]
             )
             ->orderByDesc('created_at')
             ->orderByDesc('id')
@@ -312,7 +323,10 @@ class extends Component
                             $run = $entry['run'];
                             $summary = $entry['summary'];
                             $taskTitle = $run->task?->title ?? __('Untitled task');
-                            $needsAttention = $run->status === AgentRunStatus::AwaitingApproval;
+                            $needsAttention = in_array($run->status, [
+                                AgentRunStatus::AwaitingApproval,
+                                AgentRunStatus::WaitingForUser,
+                            ], true);
                             $showStatusDot = $needsAttention || $run->status === AgentRunStatus::Running;
                         @endphp
                         <a

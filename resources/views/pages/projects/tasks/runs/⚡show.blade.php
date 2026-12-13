@@ -2,16 +2,19 @@
 
 use App\Actions\Companion\CancelAgentRunAction;
 use App\Actions\Companion\DecideAgentRunPermissionAction;
+use App\Actions\Companion\SendAgentRunReplyAction;
 use App\Enums\AgentPermissionStatus;
 use App\Enums\AgentRunStatus;
 use App\Enums\TaskStepStatus;
 use App\Exceptions\BusinessRuleException;
+use App\Http\Requests\AgentRuns\StoreAgentRunReplyRequest;
 use App\Models\AgentRun;
 use App\Models\Project;
 use App\Models\Task;
 use App\Support\AgentRunPresenter;
 use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Validator;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
@@ -34,6 +37,8 @@ class extends Component
     public string $tab = 'activity';
 
     public bool $followLatest = true;
+
+    public string $replyBody = '';
 
     public function mount(Project $project, Task $task, AgentRun $run): void
     {
@@ -74,6 +79,7 @@ class extends Component
                 'companionDevice:id,name,platform,companion_version',
                 'events',
                 'permissions',
+                'replies.user:id,name',
                 'task.steps',
             ])
             ->findOrFail($this->runId);
@@ -165,6 +171,42 @@ class extends Component
         $this->clearRunCaches();
         Flux::modal('confirm-cancel-agent-run-'.$this->runId)->close();
         Flux::toast(__('Run cancellation requested.'), variant: 'success');
+    }
+
+    public function sendReply(SendAgentRunReplyAction $sendReply): void
+    {
+        $this->resetErrorBag('replyBody');
+
+        $this->authorize('view', $this->project);
+        $this->authorize('view', $this->task);
+        $run = $this->loadAuthorizedRun('view');
+
+        $replyRequest = new StoreAgentRunReplyRequest;
+        $validator = Validator::make(
+            ['body' => trim($this->replyBody)],
+            $replyRequest->rules(),
+            $replyRequest->messages(),
+        );
+
+        if ($validator->fails()) {
+            $this->addError('replyBody', $validator->errors()->first('body'));
+
+            return;
+        }
+
+        try {
+            $sendReply($run, Auth::user(), $validator->validated()['body']);
+        } catch (BusinessRuleException $exception) {
+            $this->addError('replyBody', $exception->getMessage());
+            Flux::toast($exception->getMessage(), variant: 'danger');
+            $this->clearRunCaches();
+
+            return;
+        }
+
+        $this->replyBody = '';
+        $this->clearRunCaches();
+        Flux::toast(__('Reply sent.'), variant: 'success');
     }
 
     private function loadAuthorizedRun(string $ability): AgentRun
@@ -665,6 +707,31 @@ class extends Component
                                 {{ __($entry['statusLabel']) }}
                             </span>
                         </div>
+                    @elseif ($entry['type'] === 'reply')
+                        <article
+                            wire:key="{{ $entry['key'] }}"
+                            data-test="run-reply-entry"
+                            class="bg-brand-tint/40 rounded-2xl border border-brand/20 p-5 space-y-2 min-w-0"
+                        >
+                            <div class="flex items-center justify-between gap-3">
+                                <div class="flex items-center gap-2">
+                                    <span class="font-headline font-semibold text-sm text-ink">
+                                        {{ $entry['author'] }}
+                                    </span>
+                                    @if (! $entry['delivered'])
+                                        <span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface-card border border-ghost text-ink-muted">
+                                            {{ __('Queued') }}
+                                        </span>
+                                    @endif
+                                </div>
+
+                                @if ($entry['timestamp'])
+                                    <span class="text-xs font-mono text-ink-subtle tabular-nums">{{ $entry['timestamp'] }}</span>
+                                @endif
+                            </div>
+
+                            <p class="text-sm text-ink leading-relaxed whitespace-pre-wrap break-words">{{ $entry['text'] }}</p>
+                        </article>
                     @endif
                 @endforeach
                 <div x-ref="feedBottom" aria-hidden="true"></div>
@@ -721,7 +788,7 @@ class extends Component
 
                             <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-xs font-semibold">
                                 <span class="size-1.5 rounded-full bg-amber-500" aria-hidden="true"></span>
-                                {{ __('Waiting for approval') }}
+                                {{ __(AgentRunStatus::AwaitingApproval->label()) }}
                             </span>
                         </div>
 
@@ -780,6 +847,49 @@ class extends Component
                         </div>
                     </div>
                         @endforeach
+                    </div>
+                @endif
+
+                {{-- Sticky Reply Box (shown only in WaitingForUser) --}}
+                @if ($run->status === AgentRunStatus::WaitingForUser)
+                    <div data-test="sticky-reply-box" class="sticky bottom-4 z-20">
+                        <form
+                            wire:submit="sendReply"
+                            class="bg-surface-card rounded-2xl border border-ghost border-l-4 border-l-brand shadow-ambient p-4 space-y-2.5 min-w-0"
+                        >
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <label for="run-reply-input" class="block text-xs font-semibold text-ink">
+                                    {{ __('Reply to the agent') }}
+                                </label>
+                                <span class="text-[11px] text-ink-muted">
+                                    {{ __('Run stays open. Reply below to continue.') }}
+                                </span>
+                            </div>
+
+                            <div class="flex flex-col sm:flex-row sm:items-end gap-2">
+                                <div class="flex-1 min-w-0">
+                                    <textarea
+                                        id="run-reply-input"
+                                        wire:model="replyBody"
+                                        rows="2"
+                                        placeholder="{{ __('Send follow-up instructions or clarify acceptance criteria...') }}"
+                                        class="w-full min-w-0 px-3 py-2 bg-surface border border-ghost rounded-lg text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 resize-y"
+                                    ></textarea>
+                                </div>
+
+                                <flux:button
+                                    type="submit"
+                                    variant="primary"
+                                    icon="paper-airplane"
+                                    data-test="send-reply-button"
+                                    class="shrink-0 max-md:min-h-11"
+                                >
+                                    {{ __('Send') }}
+                                </flux:button>
+                            </div>
+
+                            <flux:error name="replyBody" />
+                        </form>
                     </div>
                 @endif
                 </div>

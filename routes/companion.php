@@ -12,10 +12,12 @@ use App\Http\Controllers\Companion\CompanionMeController;
 use App\Http\Controllers\Companion\CompleteCompanionJobController;
 use App\Http\Controllers\Companion\FailCompanionJobController;
 use App\Http\Controllers\Companion\FetchAgentRunDecisionsController;
+use App\Http\Controllers\Companion\FetchAgentRunRepliesController;
 use App\Http\Controllers\Companion\FetchAskDecisionsController;
 use App\Http\Controllers\Companion\FinishAgentRunController;
 use App\Http\Controllers\Companion\FinishCompanionAskController;
 use App\Http\Controllers\Companion\ListCompanionJobsController;
+use App\Http\Controllers\Companion\MarkAgentRunWaitingController;
 use App\Http\Controllers\Companion\PollCompanionPairingController;
 use App\Http\Controllers\Companion\ReportAgentRunPermissionController;
 use App\Http\Controllers\Companion\ReportAskPermissionController;
@@ -76,6 +78,14 @@ Route::middleware(AuthenticateCompanionDevice::class)->group(function (): void {
         Route::get('/runs/{run}/permissions/decisions', FetchAgentRunDecisionsController::class)
             ->whereNumber('run')
             ->name('companion.runs.permissions.decisions');
+
+        Route::post('/runs/{run}/waiting', MarkAgentRunWaitingController::class)
+            ->whereNumber('run')
+            ->name('companion.runs.waiting');
+
+        Route::get('/runs/{run}/replies', FetchAgentRunRepliesController::class)
+            ->whereNumber('run')
+            ->name('companion.runs.replies');
 
         Route::post('/runs/{run}/finish', FinishAgentRunController::class)
             ->whereNumber('run')

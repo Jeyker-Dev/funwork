@@ -30,6 +30,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'diff',
     'failure_reason',
     'started_at',
+    'waiting_since',
     'finished_at',
     'cancel_requested_at',
 ])]
@@ -50,6 +51,8 @@ class AgentRun extends Model
 
     public const string OFFLINE_FAILURE_REASON = 'Companion device went offline.';
 
+    public const string WAITING_TIMEOUT_STOP_REASON = 'waiting_timeout';
+
     /**
      * @return array<string, string>
      */
@@ -63,6 +66,7 @@ class AgentRun extends Model
             'usage' => 'array',
             'diff_stat' => 'array',
             'started_at' => 'datetime',
+            'waiting_since' => 'datetime',
             'finished_at' => 'datetime',
             'cancel_requested_at' => 'datetime',
         ];
@@ -96,6 +100,11 @@ class AgentRun extends Model
     public function permissions(): HasMany
     {
         return $this->hasMany(AgentRunPermission::class)->orderBy('id');
+    }
+
+    public function replies(): HasMany
+    {
+        return $this->hasMany(AgentRunReply::class)->orderBy('id');
     }
 
     /**

@@ -12,14 +12,15 @@ use Illuminate\Support\Facades\DB;
 class ExpireAgentRunStateAction
 {
     /**
-     * @return array{expired_permissions: int, failed_runs: int}
+     * @return array{expired_permissions: int, failed_runs: int, timed_out_waiting_runs: int}
      */
     public function __invoke(): array
     {
         $now = now();
         $onlineCutoff = $now->copy()->subSeconds(CompanionDevice::ONLINE_WINDOW_SECONDS);
+        $waitingCutoff = $now->copy()->subMinutes((int) config('companion.waiting_timeout_minutes'));
 
-        return DB::transaction(function () use ($now, $onlineCutoff): array {
+        return DB::transaction(function () use ($now, $onlineCutoff, $waitingCutoff): array {
             $expiredPermissions = AgentRunPermission::query()
                 ->expiredPending()
                 ->update([
@@ -46,6 +47,7 @@ class ExpireAgentRunStateAction
                     ->update([
                         'status' => AgentRunStatus::Failed,
                         'failure_reason' => AgentRun::OFFLINE_FAILURE_REASON,
+                        'waiting_since' => null,
                         'finished_at' => $now,
                     ]);
 
@@ -57,9 +59,21 @@ class ExpireAgentRunStateAction
                     ]);
             }
 
+            $timedOutWaitingRuns = AgentRun::query()
+                ->where('status', AgentRunStatus::WaitingForUser)
+                ->whereNotNull('waiting_since')
+                ->where('waiting_since', '<', $waitingCutoff)
+                ->update([
+                    'status' => AgentRunStatus::Cancelled,
+                    'stop_reason' => AgentRun::WAITING_TIMEOUT_STOP_REASON,
+                    'waiting_since' => null,
+                    'finished_at' => $now,
+                ]);
+
             return [
                 'expired_permissions' => $expiredPermissions,
                 'failed_runs' => $failedRuns,
+                'timed_out_waiting_runs' => $timedOutWaitingRuns,
             ];
         });
     }

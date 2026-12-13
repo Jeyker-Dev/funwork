@@ -37,6 +37,7 @@ class AgentRunFactory extends Factory
             'diff' => null,
             'failure_reason' => null,
             'started_at' => null,
+            'waiting_since' => null,
             'finished_at' => null,
             'cancel_requested_at' => null,
         ];
@@ -55,6 +56,15 @@ class AgentRunFactory extends Factory
         return $this->state(fn (array $attributes): array => [
             'status' => AgentRunStatus::AwaitingApproval,
             'started_at' => now(),
+        ]);
+    }
+
+    public function waitingForUser(): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'status' => AgentRunStatus::WaitingForUser,
+            'started_at' => now()->subMinute(),
+            'waiting_since' => now(),
         ]);
     }
 

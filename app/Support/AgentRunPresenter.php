@@ -8,7 +8,9 @@ use App\Enums\TaskStepStatus;
 use App\Models\AgentRun;
 use App\Models\AgentRunEvent;
 use App\Models\AgentRunPermission;
+use App\Models\AgentRunReply;
 use App\Models\TaskStep;
+use Carbon\CarbonInterface;
 
 class AgentRunPresenter
 {
@@ -130,10 +132,17 @@ class AgentRunPresenter
         $toolIndexes = [];
         $thoughtGroupNumber = 0;
         $resolvedQueue = array_values($resolvedPermissions);
+        $replyQueue = $run->relationLoaded('replies')
+            ? $run->replies->values()->all()
+            : [];
 
         foreach ($run->events as $event) {
-            while ($resolvedQueue !== [] && $this->shouldInsertPermissionBeforeEvent($resolvedQueue[0], $event)) {
+            while ($resolvedQueue !== [] && $this->shouldInsertBeforeEvent($resolvedQueue[0]->created_at, $event)) {
                 $timeline[] = $this->permissionRow(array_shift($resolvedQueue));
+            }
+
+            while ($replyQueue !== [] && $this->shouldInsertBeforeEvent($replyQueue[0]->created_at, $event)) {
+                $timeline[] = $this->replyRow(array_shift($replyQueue));
             }
 
             $payload = is_array($event->payload) ? $event->payload : [];
@@ -209,6 +218,10 @@ class AgentRunPresenter
 
         foreach ($resolvedQueue as $remainingPermission) {
             $timeline[] = $this->permissionRow($remainingPermission);
+        }
+
+        foreach ($replyQueue as $remainingReply) {
+            $timeline[] = $this->replyRow($remainingReply);
         }
 
         foreach ($timeline as $index => $entry) {
@@ -340,13 +353,28 @@ class AgentRunPresenter
         return [$pending, $resolved];
     }
 
-    private function shouldInsertPermissionBeforeEvent(AgentRunPermission $permission, AgentRunEvent $event): bool
+    private function shouldInsertBeforeEvent(?CarbonInterface $itemCreatedAt, AgentRunEvent $event): bool
     {
-        if ($permission->created_at === null || $event->created_at === null) {
+        if ($itemCreatedAt === null || $event->created_at === null) {
             return false;
         }
 
-        return $permission->created_at->lt($event->created_at);
+        return $itemCreatedAt->lt($event->created_at);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function replyRow(AgentRunReply $reply): array
+    {
+        return [
+            'type' => 'reply',
+            'key' => 'reply-'.$reply->id,
+            'author' => $reply->user?->name ?? 'You',
+            'text' => $reply->body,
+            'delivered' => $reply->delivered_at !== null,
+            'timestamp' => $reply->created_at?->format('H:i:s'),
+        ];
     }
 
     /**

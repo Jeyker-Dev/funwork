@@ -77,7 +77,7 @@ it('displays a status count summary containing only statuses that exist in the p
         ->test('pages::projects.runs.index', ['project' => $project])
         ->assertOk()
         ->assertSee('1 waiting for approval · 1 running · 2 completed · 1 failed')
-        ->assertDontSee('Waiting for you')
+        ->assertSee(AgentRunStatus::WaitingForUser->label())
         ->assertDontSee('waiting for you');
 
     $dom = new DOMDocument;
@@ -127,7 +127,7 @@ it('filters runs by status chip and shows all runs when All is selected', functi
         ->assertSee('Run cancelled')
         ->assertSee('Run pending')
         ->assertSee('Pending')
-        ->assertDontSee('Waiting for you')
+        ->assertSee(AgentRunStatus::WaitingForUser->label())
         ->assertDontSeeHtml('data-status-chip="pending"');
 
     $component->call('selectStatus', AgentRunStatus::AwaitingApproval->value)

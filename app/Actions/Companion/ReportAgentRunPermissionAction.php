@@ -56,6 +56,7 @@ class ReportAgentRunPermissionAction
             $run->update([
                 'status' => AgentRunStatus::AwaitingApproval,
                 'started_at' => $run->started_at ?? $now,
+                'waiting_since' => null,
             ]);
 
             return $permission;

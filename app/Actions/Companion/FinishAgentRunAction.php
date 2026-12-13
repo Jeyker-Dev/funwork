@@ -48,6 +48,7 @@ class FinishAgentRunAction
                 'diff' => $truncatedDiff,
                 'failure_reason' => $input->failureReason,
                 'started_at' => $run->started_at ?? $now,
+                'waiting_since' => null,
                 'finished_at' => $now,
             ]);
 
