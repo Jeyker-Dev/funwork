@@ -201,7 +201,7 @@ it('lists the 3 newest user runs in the panel with pending pill, view all toggle
         ->assertOk()
         ->assertSee('Agent runs')
         ->assertSee('5')
-        ->assertSee('Awaiting approval')
+        ->assertSee('Waiting for approval')
         ->assertSee('Needs approval')
         ->assertSee('Antigravity · MacBook-Pro')
         ->assertSee('keystone/run-105')
@@ -409,7 +409,7 @@ it('approves, denies, displays expired permissions, and rejects deciding another
 
     $component = Livewire::actingAs($user)
         ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $run])
-        ->assertSee('Awaiting approval')
+        ->assertSee('Waiting for approval')
         ->assertSee('amber')
         ->assertSee('php artisan test --compact')
         ->assertSee("Runs on your computer inside the run's worktree.");

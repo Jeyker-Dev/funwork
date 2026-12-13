@@ -46,7 +46,7 @@ enum AgentRunStatus: string
         return match ($this) {
             self::Pending => 'Pending',
             self::Running => 'Running',
-            self::AwaitingApproval => 'Awaiting approval',
+            self::AwaitingApproval => 'Waiting for approval',
             self::Completed => 'Completed',
             self::Failed => 'Failed',
             self::Cancelled => 'Cancelled',

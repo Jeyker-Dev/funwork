@@ -33,6 +33,8 @@ class extends Component
 
     public string $tab = 'activity';
 
+    public bool $followLatest = true;
+
     public function mount(Project $project, Task $task, AgentRun $run): void
     {
         $this->authorize('view', $project);
@@ -97,6 +99,11 @@ class extends Component
         if (in_array($tab, ['activity', 'diff'], true)) {
             $this->tab = $tab;
         }
+    }
+
+    public function toggleFollowLatest(): void
+    {
+        $this->followLatest = ! $this->followLatest;
     }
 
     public function approvePermission(
@@ -203,7 +210,10 @@ class extends Component
     $run = $this->run;
     $viewData = $this->viewData;
     $timeline = $viewData['timeline'];
+    $resolvedCommands = $viewData['resolvedCommands'];
+    $resolvedCommandsAllSucceeded = $viewData['resolvedCommandsAllSucceeded'];
     $pendingPermissions = $viewData['pendingPermissions'];
+    $activityEventCount = count($timeline) + count($resolvedCommands);
     $plan = $viewData['plan'];
     $diff = $viewData['diff'];
     $diffStat = is_array($run->diff_stat) ? $run->diff_stat : null;
@@ -393,7 +403,7 @@ class extends Component
         >
             <span>{{ __('Activity') }}</span>
             <span class="px-2 py-0.5 rounded-full text-xs bg-surface-high text-ink-muted tabular-nums">
-                {{ count($timeline) }}
+                {{ $activityEventCount }}
             </span>
         </button>
 
@@ -426,6 +436,70 @@ class extends Component
                 <div id="run-activity-panel" class="space-y-4 min-w-0">
                 <flux:error name="permission" />
 
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <h2 class="font-headline font-semibold text-sm text-ink">
+                        {{ __('Activity') }}
+                    </h2>
+
+                    <button
+                        type="button"
+                        wire:click="toggleFollowLatest"
+                        data-test="follow-latest-toggle"
+                        aria-pressed="{{ $followLatest ? 'true' : 'false' }}"
+                        aria-controls="run-activity-feed"
+                        @class([
+                            'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold transition-colors cursor-pointer max-md:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
+                            'bg-brand-tint border-brand/25 text-brand-deep dark:text-blue-300' => $followLatest,
+                            'bg-surface-low border-ghost text-ink-muted hover:text-ink' => ! $followLatest,
+                        ])
+                    >
+                        <span @class([
+                            'size-1.5 rounded-full shrink-0',
+                            'bg-brand' => $followLatest,
+                            'bg-ink-muted' => ! $followLatest,
+                        ]) aria-hidden="true"></span>
+                        <span>{{ $followLatest ? __('Follow latest') : __('Paused') }}</span>
+                    </button>
+                </div>
+
+                <div
+                    id="run-activity-feed"
+                    data-following="{{ $followLatest ? 'true' : 'false' }}"
+                    data-event-count="{{ $activityEventCount }}"
+                    class="space-y-4 min-w-0"
+                    x-data="{
+                        lastCount: {{ $activityEventCount }},
+                        observer: null,
+                        init() {
+                            this.observer = new MutationObserver(() => {
+                                const following = this.$el.dataset.following === 'true';
+                                const nextCount = Number(this.$el.dataset.eventCount || 0);
+                                if (following && nextCount > this.lastCount) {
+                                    this.$nextTick(() => {
+                                        const target = this.$refs.feedBottom;
+                                        if (target) {
+                                            const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                                            target.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+                                        }
+                                    });
+                                }
+                                this.lastCount = nextCount;
+                            });
+                            this.observer.observe(this.$el, {
+                                childList: true,
+                                subtree: true,
+                                attributes: true,
+                                attributeFilter: ['data-event-count', 'data-following'],
+                            });
+                        },
+                        destroy() {
+                            if (this.observer) {
+                                this.observer.disconnect();
+                                this.observer = null;
+                            }
+                        }
+                    }"
+                >
                 @if ($run->started_at || $run->created_at)
                     <div class="flex items-center justify-center py-1">
                         <span class="px-3 py-1 rounded-full bg-surface-low text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
@@ -434,7 +508,7 @@ class extends Component
                     </div>
                 @endif
 
-                @if ($timeline === [] && $pendingPermissions === [])
+                @if ($timeline === [] && $pendingPermissions === [] && $resolvedCommands === [])
                     <div class="bg-surface-card rounded-2xl border border-ghost shadow-ambient p-8 text-center space-y-2">
                         <p class="font-headline font-semibold text-base text-ink">
                             {{ $run->isActive() ? __('Waiting for agent activity…') : __('No activity recorded for this run.') }}
@@ -445,6 +519,46 @@ class extends Component
                             </p>
                         @endif
                     </div>
+                @endif
+
+                @if ($resolvedCommands !== [])
+                    <details
+                        data-test="resolved-commands"
+                        class="bg-surface-card rounded-xl border border-ghost overflow-hidden min-w-0"
+                    >
+                        <summary class="px-4 py-2.5 flex items-center justify-between gap-3 text-xs font-medium text-ink hover:bg-surface-low/70 transition-colors cursor-pointer list-none select-none max-md:min-h-11">
+                            <span class="inline-flex items-center gap-2 tabular-nums">
+                                <flux:icon.command-line class="size-4 text-ink-muted shrink-0" aria-hidden="true" />
+                                <span>
+                                    {{ trans_choice(':count command|:count commands', count($resolvedCommands), ['count' => count($resolvedCommands)]).($resolvedCommandsAllSucceeded ? ' ✓' : '') }}
+                                </span>
+                            </span>
+
+                            <flux:icon.chevron-down class="size-4 text-ink-subtle shrink-0" aria-hidden="true" />
+                        </summary>
+
+                        <ul class="border-t border-ghost px-4 py-2.5 space-y-1.5 font-mono text-xs text-ink-muted bg-surface-low/50">
+                            @foreach ($resolvedCommands as $command)
+                                <li
+                                    wire:key="resolved-command-{{ $command['toolCallId'] }}"
+                                    class="flex items-center justify-between gap-3 min-w-0"
+                                >
+                                    <span class="flex items-center gap-2 min-w-0">
+                                        <span aria-hidden="true" @class([
+                                            'shrink-0',
+                                            'text-emerald-600 dark:text-emerald-400' => $command['statusKey'] === 'completed',
+                                            'text-danger dark:text-red-400' => in_array($command['statusKey'], ['failed', 'error'], true),
+                                            'text-ink-subtle' => ! in_array($command['statusKey'], ['completed', 'failed', 'error'], true),
+                                        ])>{{ $command['statusKey'] === 'completed' ? '✓' : '✕' }}</span>
+                                        <span class="text-ink break-all">{{ $command['title'] }}</span>
+                                    </span>
+                                    @if ($command['statusKey'] !== 'completed')
+                                        <span class="text-[11px] shrink-0">{{ __($command['statusLabel']) }}</span>
+                                    @endif
+                                </li>
+                            @endforeach
+                        </ul>
+                    </details>
                 @endif
 
                 @foreach ($timeline as $entry)
@@ -553,9 +667,13 @@ class extends Component
                         </div>
                     @endif
                 @endforeach
+                <div x-ref="feedBottom" aria-hidden="true"></div>
+                </div>
 
                 {{-- Pending Command Approval Cards --}}
-                @foreach ($pendingPermissions as $permission)
+                @if ($pendingPermissions !== [])
+                    <div data-test="sticky-pending-approvals" class="sticky bottom-4 z-20 space-y-3">
+                        @foreach ($pendingPermissions as $permission)
                     @php
                         $expiresTimestamp = $permission->expires_at->timestamp;
                     @endphp
@@ -603,7 +721,7 @@ class extends Component
 
                             <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-xs font-semibold">
                                 <span class="size-1.5 rounded-full bg-amber-500" aria-hidden="true"></span>
-                                {{ __('Awaiting approval') }}
+                                {{ __('Waiting for approval') }}
                             </span>
                         </div>
 
@@ -661,7 +779,9 @@ class extends Component
                             </flux:button>
                         </div>
                     </div>
-                @endforeach
+                        @endforeach
+                    </div>
+                @endif
                 </div>
             @else
                 <div id="run-diff-panel" class="space-y-4 min-w-0">

@@ -4,7 +4,6 @@ namespace App\Support;
 
 use App\Enums\AcpPlanEntryStatus;
 use App\Enums\AgentPermissionStatus;
-use App\Enums\AgentRunStatus;
 use App\Enums\TaskStepStatus;
 use App\Models\AgentRun;
 use App\Models\AgentRunEvent;
@@ -14,6 +13,16 @@ use App\Models\TaskStep;
 class AgentRunPresenter
 {
     private const string DEFAULT_TOOL_KIND = 'execute';
+
+    /**
+     * @var list<string>
+     */
+    private const array RESOLVED_TOOL_STATUSES = [
+        'completed',
+        'failed',
+        'error',
+        'cancelled',
+    ];
 
     /**
      * Build summary metrics and labels for a run row on the project runs list.
@@ -28,19 +37,11 @@ class AgentRunPresenter
     public function listSummary(AgentRun $run): array
     {
         return [
-            'statusLabel' => $this->listStatusLabel($run->status),
+            'statusLabel' => $run->status->label(),
             'duration' => $this->durationText($run),
             'commandsCount' => $this->commandsCount($run),
             'filesChangedCount' => $this->filesChangedCount($run),
         ];
-    }
-
-    public function listStatusLabel(AgentRunStatus $status): string
-    {
-        return match ($status) {
-            AgentRunStatus::AwaitingApproval => 'Waiting for approval',
-            default => $status->label(),
-        };
     }
 
     private function durationText(AgentRun $run): ?string
@@ -103,6 +104,8 @@ class AgentRunPresenter
      *     sessionTitle: ?string,
      *     totalTokens: ?int,
      *     timeline: list<array<string, mixed>>,
+     *     resolvedCommands: list<array<string, mixed>>,
+     *     resolvedCommandsAllSucceeded: bool,
      *     pendingPermissions: list<AgentRunPermission>,
      *     plan: array{
      *         steps: list<array{id: int, title: string, status: TaskStepStatus, completedByRunId: ?int}>,
@@ -214,14 +217,49 @@ class AgentRunPresenter
             }
         }
 
+        [$visibleTimeline, $resolvedCommands, $resolvedCommandsAllSucceeded] = $this->partitionResolvedCommands($timeline);
+
         return [
             'sessionTitle' => $sessionTitle,
             'totalTokens' => $this->totalTokens($usage),
-            'timeline' => $timeline,
+            'timeline' => $visibleTimeline,
+            'resolvedCommands' => $resolvedCommands,
+            'resolvedCommandsAllSucceeded' => $resolvedCommandsAllSucceeded,
             'pendingPermissions' => $pendingPermissions,
             'plan' => $this->presentPlan($run),
             'diff' => $this->parseDiff($run->diff),
         ];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $timeline
+     * @return array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>, 2: bool}
+     */
+    private function partitionResolvedCommands(array $timeline): array
+    {
+        $visibleTimeline = [];
+        $resolvedCommands = [];
+        $allSucceeded = true;
+
+        foreach ($timeline as $entry) {
+            $isResolvedCommand = $entry['type'] === 'tool_call'
+                && ($entry['kind'] ?? null) === self::DEFAULT_TOOL_KIND
+                && in_array($entry['statusKey'] ?? '', self::RESOLVED_TOOL_STATUSES, true);
+
+            if (! $isResolvedCommand) {
+                $visibleTimeline[] = $entry;
+
+                continue;
+            }
+
+            if (($entry['statusKey'] ?? '') !== 'completed') {
+                $allSucceeded = false;
+            }
+
+            $resolvedCommands[] = $entry;
+        }
+
+        return [$visibleTimeline, $resolvedCommands, $allSucceeded];
     }
 
     /**
