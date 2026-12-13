@@ -16,6 +16,7 @@ use Illuminate\Support\Str;
 #[Fillable([
     'user_id',
     'project_id',
+    'task_id',
     'ai_connection_id',
     'companion_device_id',
     'companion_agent',
@@ -38,6 +39,11 @@ class AiConversation extends Model
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class);
+    }
+
+    public function task(): BelongsTo
+    {
+        return $this->belongsTo(Task::class);
     }
 
     public function aiConnection(): BelongsTo

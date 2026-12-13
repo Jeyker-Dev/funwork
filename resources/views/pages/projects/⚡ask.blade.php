@@ -25,6 +25,7 @@ use App\Models\AiMessage;
 use App\Models\AiMessagePermission;
 use App\Models\CompanionDevice;
 use App\Models\Project;
+use App\Models\Task;
 use App\Support\AgentModelCatalog;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Collection;
@@ -422,11 +423,28 @@ class extends Component
         }
 
         $conversation = AiConversation::query()
+            ->with('task:id,project_id,title')
             ->where('user_id', Auth::id())
             ->where('project_id', $this->projectId)
-            ->find($this->conversationId, ['id', 'user_id', 'project_id', 'ai_connection_id', 'companion_device_id', 'companion_agent', 'agent_model_id', 'title', 'updated_at']);
+            ->find($this->conversationId, ['id', 'user_id', 'project_id', 'task_id', 'ai_connection_id', 'companion_device_id', 'companion_agent', 'agent_model_id', 'title', 'updated_at']);
 
         return $conversation;
+    }
+
+    #[Computed]
+    public function linkedTask(): ?Task
+    {
+        $task = $this->activeConversation?->task;
+
+        if (! $task instanceof Task || $task->project_id !== $this->projectId) {
+            return null;
+        }
+
+        if (! Auth::user()?->can('view', $task)) {
+            return null;
+        }
+
+        return $task;
     }
 
     /**
@@ -1100,6 +1118,7 @@ class extends Component
         unset(
             $this->conversations,
             $this->activeConversation,
+            $this->linkedTask,
             $this->activeEffortState,
             $this->messages,
             $this->pendingAssistantMessages,
@@ -1285,6 +1304,20 @@ class extends Component
                         <h1 class="font-headline font-bold text-base sm:text-lg text-ink truncate">
                             {{ $this->activeConversation?->title ?: __('Ask about :project', ['project' => $this->project->name]) }}
                         </h1>
+                        @if ($this->linkedTask !== null)
+                            <div class="flex items-center gap-1.5 mt-0.5 min-w-0">
+                                <span class="text-xs text-ink-muted shrink-0">{{ __('Task:') }}</span>
+                                <a
+                                    href="{{ route('project.tasks', ['project' => $this->project, 'task' => $this->linkedTask->id]) }}"
+                                    wire:navigate
+                                    data-test="ask-linked-task-link"
+                                    class="inline-flex items-center gap-1 py-0.5 max-md:min-h-11 text-xs font-medium text-accent-content hover:underline truncate min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded"
+                                >
+                                    <flux:icon.check-circle variant="micro" class="size-3.5 shrink-0" aria-hidden="true" />
+                                    <span class="truncate">{{ $this->linkedTask->title }}</span>
+                                </a>
+                            </div>
+                        @endif
                         <p class="text-xs text-ink-muted truncate">
                             {{ __('Answers use only this project\'s tasks, decisions, notebooks, and inbox.') }}
                         </p>

@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\AiConversations\StartAiConversationAction;
 use App\Enums\AreaColor;
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
@@ -93,6 +94,26 @@ new class extends Component
     public function expandRuns(): void
     {
         $this->showAllRuns = true;
+    }
+
+    public function discussInAsk(StartAiConversationAction $startConversation): void
+    {
+        $this->authorize('view', $this->project);
+        $task = $this->loadAuthorizedTask('view');
+
+        try {
+            $conversation = $startConversation(
+                user: Auth::user(),
+                project: $this->project,
+                task: $task,
+            );
+        } catch (BusinessRuleException $exception) {
+            Flux::toast($exception->getMessage(), variant: 'danger');
+
+            return;
+        }
+
+        $this->redirect(route('project.ask', [$this->project, $conversation]), navigate: true);
     }
 
     public function requestDelete(): void
@@ -231,6 +252,19 @@ new class extends Component
                     </div>
 
                     <div class="flex items-center gap-1.5">
+                        <flux:button
+                            type="button"
+                            size="sm"
+                            variant="primary"
+                            icon="chat-bubble-left-ellipsis"
+                            wire:click="discussInAsk"
+                            aria-label="{{ __('Discuss in Ask') }}"
+                            data-test="discuss-in-ask-button"
+                            class="shrink-0 max-md:min-h-11 max-sm:min-w-11 max-sm:gap-0 max-sm:px-2.5"
+                        >
+                            <span class="hidden sm:inline">{{ __('Discuss in Ask') }}</span>
+                        </flux:button>
+
                         <flux:modal.trigger :name="'run-with-agent-'.$taskId">
                             <flux:button
                                 type="button"
