@@ -40,15 +40,15 @@ Branch: `feat/execution-v2` (created 2026-12-12 from `master`; merged into `mast
 
 | ID | Specs | Route | Risk | Status | Commit |
 |----|-------|-------|------|--------|--------|
-| T1 | S2, S4 | Ask link to task (`ai_conversations.task_id`, Discuss in Ask). Implemented on `feat/execution-v2`, 4 focused tests and 22 suite tests pass | item 1 (nullable FK migration), item 2 (cross-project and task view authorization) | implemented, not committed | |
+| T1 | S2, S4 | Ask link to task (`ai_conversations.task_id`, Discuss in Ask). Focused tests 4 passed; Ask, action and model suite 22 passed; full suite 1293 passed, 2 skipped | item 1 (nullable FK migration), item 2 (cross-project and task view authorization) | done | `e380d0e` |
 | T2 | S4 | Ask draft and per-run snapshot | item 1 (persisted brief), item 5 (extra model call) | pending | |
 | T3 | S1, S8, S9, S10 | Stitch prototype first, then UI. Run view prototype accepted (second edit); project list not yet edited | none until implemented | in progress | |
 | T4 | S5 | run reply box and ACP follow-up | item 2 (permission authority), item 4 (live session state) | pending | |
 | T5 | S6, S7 | OpenCode driver in `keystone-companion` | item 2 (process launch), item 5 (new dependency) | pending | |
 | T6 | S3 | "Start run" secondary action and picker | none | pending | |
 | T7 | O1 | Worktree setup command design | item 2 (runs on the user's computer) | pending, needs decision | |
-| T8 | S13 | `task_steps` table, model, factory, and policy (steps follow the task's view/update rules) | item 1 (new table, migration), item 2 (who may change steps) | pending | |
-| T9 | S13 | Steps section in the task panel, separate from the description checklist, and the Stitch screen for it | none until implemented | pending, Stitch first | |
+| T8 | S13 | `task_steps` table, model, factory, and policy (steps follow the task's view/update rules). Focused 7 passed (25 assertions); Models, Authorization and Tasks suites 78 passed (316 assertions) | item 1 (new table, FKs with cascade and nullOnDelete), item 2 (who may change steps) | done | `51c04ad` |
+| T9 | S13 | Steps section in the task panel, separate from the description checklist. Stitch screen approved (`node_5553521093897036043`). Focused 18 passed (96 assertions); Livewire, Actions, Models and Authorization suites 335 passed (1505 assertions) | item 2 (step add and reorder for owned tasks, enforced by policies) | done | `919d367` |
 | T10 | S14, S10 | ACP `plan` updates map onto the run's steps; extra items shown as "extra"; the run's checklist reads from steps | item 2 (device-scoped endpoints), item 4 (live updates racing with user edits) | pending | |
 
 ## Log
@@ -60,3 +60,5 @@ Branch: `feat/execution-v2` (created 2026-12-12 from `master`; merged into `mast
 - **L5 (2026-12-12, prototype status):** Stitch screen "Runs - Run view" accepted after two edits. It covers the status header, plan checklist, sticky approval with the agent's reasoning, collapsed command feed, follow toggle, brief snapshot, changes/tests/criteria tabs, usage, and the reply box shown only in "Waiting for you". Minor items recorded and accepted as design debt, not reopened in Stitch: (a) one `TaskBoardTest` line remains in the resolved commands feed, where `TaskCsvExportTest` would be fully uniform; (b) tabs and the follow toggle lack `aria-controls`; (c) the 390 px and 1440 px renders were checked from HTML only, not visually, so the implementation must verify both in the browser.
 - **L6 (2026-12-12, user's decision, verbatim):** "sobre la primera seguiremos por la rama" (branch for the feature; T1 implemented on it, not yet committed).
 - **L7 (2026-12-12, user's decision, verbatim):** "si hagamoslo de esta manera" (option B for subtasks, with the rule that acceptance criteria stay the description checklist and steps are separate). Added as S13, S14, S10 and S4 changes, and T8 to T10.
+- **L8 (2026-12-12, evidence):** T8 committed as `51c04ad`. Migration `task_steps` with cascade on `task_id` and nullOnDelete on `completed_by_run_id`; `Task::steps()` orders by position then id; `TaskStepPolicy` delegates to `TaskPolicy`. Verified by re-running focused and suite tests before commit.
+- **L9 (2026-12-12, evidence):** T9 committed as `919d367`. Steps section after the description, with add and move up/down through `AddTaskStepAction` and `MoveTaskStepAction`. The description and its checklist are unchanged. Stitch differences kept open: the panel does not use the label "Acceptance criteria", and the run link points to the existing `show.agent-run` route. `MoveTaskStepAction` and `AddTaskStepAction` use `DB::transaction()`; project rules prefer Eloquent, kept as a reviewed exception.
