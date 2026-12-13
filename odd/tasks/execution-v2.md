@@ -23,7 +23,7 @@ Branch: `feat/execution-v2` (created 2026-12-12 from `master`; merged into `mast
 ### Open (not decided)
 
 - **O1 — Worktree setup command.** How a project declares the command that prepares dependencies in a run worktree (for example `composer install`), and who may set it. It runs on the user's computer, so its safety must be decided before implementation.
-- **O2 — Brief selection detail.** Whether the draft covers the whole conversation or only its last decisions. The decision in S4 fixes the flow; this detail is open.
+- **O2 — Brief selection detail (decided 2026-12-13).** The draft covers the whole conversation, capped to the most recent messages that fit the model context. The decision in S4 fixes the flow.
 
 ### Assumptions
 
@@ -41,7 +41,7 @@ Branch: `feat/execution-v2` (created 2026-12-12 from `master`; merged into `mast
 | ID | Specs | Route | Risk | Status | Commit |
 |----|-------|-------|------|--------|--------|
 | T1 | S2, S4 | Ask link to task (`ai_conversations.task_id`, Discuss in Ask). Focused tests 4 passed; Ask, action and model suite 22 passed; full suite 1293 passed, 2 skipped | item 1 (nullable FK migration), item 2 (cross-project and task view authorization) | done | `e380d0e` |
-| T2 | S4 | Ask draft and per-run snapshot | item 1 (persisted brief), item 5 (extra model call) | pending | |
+| T2 | S4 | Ask run brief: `run_briefs` draft and confirm, citations, per-run snapshot field on `agent_runs`. Focused 18 passed (107 assertions); Actions, Livewire Projects and Companion suites 478 passed (2927 assertions). Open: Ask layout not checked in a browser; live provider replies not checked; snapshot is filled by T6 | item 1 (two migrations, nullable json `brief`), item 2 (who may request, edit, or confirm; snapshot contents), item 5 (extra model call per draft) | done (T6 fills the snapshot) | `2d5ea92` |
 | T3 | S1, S8, S9, S10 | Stitch prototype first, then UI. Run view prototype accepted (second edit); project list not yet edited | none until implemented | in progress | |
 | T4 | S5 | run reply box and ACP follow-up | item 2 (permission authority), item 4 (live session state) | pending | |
 | T5 | S6, S7 | OpenCode driver in `keystone-companion` | item 2 (process launch), item 5 (new dependency) | pending | |
@@ -63,3 +63,5 @@ Branch: `feat/execution-v2` (created 2026-12-12 from `master`; merged into `mast
 - **L8 (2026-12-12, evidence):** T8 committed as `51c04ad`. Migration `task_steps` with cascade on `task_id` and nullOnDelete on `completed_by_run_id`; `Task::steps()` orders by position then id; `TaskStepPolicy` delegates to `TaskPolicy`. Verified by re-running focused and suite tests before commit.
 - **L9 (2026-12-12, evidence):** T9 committed as `919d367`. Steps section after the description, with add and move up/down through `AddTaskStepAction` and `MoveTaskStepAction`. The description and its checklist are unchanged. Stitch differences kept open: the panel does not use the label "Acceptance criteria", and the run link points to the existing `show.agent-run` route. `MoveTaskStepAction` and `AddTaskStepAction` use `DB::transaction()`; project rules prefer Eloquent, kept as a reviewed exception.
 - **L10 (2026-12-13, evidence):** T10 committed as `ca564ef`. Plan updates map onto the task's steps by trimmed, case-insensitive title, under a lock on the task's steps. Unmatched entries are stored in `plan_extras` and change no step. Verified by re-running focused and suite tests before commit. Still open: the companion does not forward ACP `plan` updates (separate change in `keystone-companion`), and the per-run snapshot of steps belongs to T2.
+- **L11 (2026-12-13, user's decision, verbatim):** "Toda la conversación" (O2: the run brief draft covers the whole conversation, with a cap on messages to fit the model context). T2 planned: `run_briefs` table, generation with citations, confirm action, per-run snapshot on `agent_runs`.
+- **L12 (2026-12-13, evidence):** T2 committed as `2d5ea92`. Draft generation runs in the background through the reply path, citing the messages it uses. Confirm, edit (new draft after confirmation), and per-run snapshot are implemented; the snapshot is stored on `agent_runs.brief`. Verified by re-running focused and suite tests before commit. Not verified: Ask layout in a browser and real provider replies.
