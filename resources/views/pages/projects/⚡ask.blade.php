@@ -13,9 +13,13 @@ use App\Actions\AiConversations\StartAiConversationAction;
 use App\Actions\AiConversations\SwitchAiConversationSourceAction;
 use App\Actions\Companion\DecideAskPermissionAction;
 use App\Actions\Companion\EnsureDeviceReadyForProjectAction;
+use App\Actions\RunBriefs\ConfirmRunBriefAction;
+use App\Actions\RunBriefs\EditRunBriefDraftAction;
+use App\Actions\RunBriefs\RequestRunBriefDraftAction;
 use App\Enums\AgentKind;
 use App\Enums\AiMessageRole;
 use App\Enums\CompanionAgentCli;
+use App\Enums\RunBriefStatus;
 use App\Exceptions\BusinessRuleException;
 use App\Exceptions\Companion\InvalidAgentEffortException;
 use App\Exceptions\Companion\InvalidAgentModelException;
@@ -25,6 +29,7 @@ use App\Models\AiMessage;
 use App\Models\AiMessagePermission;
 use App\Models\CompanionDevice;
 use App\Models\Project;
+use App\Models\RunBrief;
 use App\Models\Task;
 use App\Support\AgentModelCatalog;
 use Flux\Flux;
@@ -62,9 +67,14 @@ class extends Component
     #[Locked]
     public ?int $editingMessageId = null;
 
+    #[Locked]
+    public ?string $syncedRunBriefSignature = null;
+
     public string $draft = '';
 
     public string $editingDraft = '';
+
+    public string $runBriefDraftContent = '';
 
     public string $renameTitle = '';
 
@@ -93,6 +103,12 @@ class extends Component
         }
 
         $this->syncSelectedSource();
+        $this->syncRunBriefDraftContent();
+    }
+
+    public function rendering(): void
+    {
+        $this->syncRunBriefDraftContent();
     }
 
     #[Computed]
@@ -447,6 +463,47 @@ class extends Component
         return $task;
     }
 
+    #[Computed]
+    public function activeRunBrief(): ?RunBrief
+    {
+        if ($this->linkedTask === null || $this->activeConversation === null) {
+            return null;
+        }
+
+        return $this->activeConversation->runBriefs()
+            ->reorder('id', 'desc')
+            ->first();
+    }
+
+    #[Computed]
+    public function hasPendingRunBrief(): bool
+    {
+        $brief = $this->activeRunBrief;
+
+        return $brief instanceof RunBrief && $brief->isPendingGeneration();
+    }
+
+    /**
+     * @return Collection<int, AiMessage>
+     */
+    #[Computed]
+    public function citedRunBriefMessages(): Collection
+    {
+        $brief = $this->activeRunBrief;
+
+        if (! $brief instanceof RunBrief || ! is_array($brief->sources) || $brief->sources === []) {
+            return new Collection;
+        }
+
+        $sourceIds = array_values(array_filter($brief->sources, 'is_int'));
+
+        if ($sourceIds === []) {
+            return new Collection;
+        }
+
+        return $this->messages->whereIn('id', $sourceIds)->values();
+    }
+
     /**
      * @return Collection<int, AiMessage>
      */
@@ -557,6 +614,7 @@ class extends Component
         $this->resetErrorBag();
         $this->clearComputedCaches();
         $this->syncSelectedSource();
+        $this->syncRunBriefDraftContent();
 
         Flux::modal('ask-history-drawer')->close();
         $this->syncBrowserUrl($conversation);
@@ -574,6 +632,7 @@ class extends Component
         $this->resetErrorBag();
         $this->clearComputedCaches();
         $this->syncSelectedSource();
+        $this->syncRunBriefDraftContent();
 
         Flux::modal('ask-history-drawer')->close();
         $this->syncBrowserUrl(null);
@@ -1041,9 +1100,109 @@ class extends Component
 
         $this->deletingConversationId = null;
         $this->clearComputedCaches();
+        $this->syncRunBriefDraftContent();
 
         Flux::modal('confirm-delete-ai-conversation')->close();
         Flux::toast(__('Conversation deleted.'), variant: 'success');
+    }
+
+    public function requestRunBriefDraft(RequestRunBriefDraftAction $requestDraft): void
+    {
+        $this->resetErrorBag('runBrief');
+
+        if ($this->conversationId === null) {
+            return;
+        }
+
+        $conversation = $this->findConversationForProjectOrFail($this->conversationId);
+
+        try {
+            $requestDraft($conversation, Auth::user());
+            $this->clearComputedCaches();
+            $this->syncRunBriefDraftContent();
+        } catch (BusinessRuleException $exception) {
+            $this->addError('runBrief', $exception->getMessage());
+        }
+    }
+
+    public function saveRunBriefDraft(EditRunBriefDraftAction $editDraft): void
+    {
+        $this->resetErrorBag('runBrief');
+
+        $brief = $this->activeRunBrief;
+
+        if (! $brief instanceof RunBrief) {
+            return;
+        }
+
+        try {
+            $editDraft($brief, Auth::user(), $this->runBriefDraftContent);
+            $this->clearComputedCaches();
+            $this->syncRunBriefDraftContent();
+        } catch (BusinessRuleException $exception) {
+            $this->addError('runBrief', $exception->getMessage());
+        }
+    }
+
+    public function confirmRunBrief(
+        EditRunBriefDraftAction $editDraft,
+        ConfirmRunBriefAction $confirmBrief,
+    ): void {
+        $this->resetErrorBag('runBrief');
+
+        $brief = $this->activeRunBrief;
+
+        if (! $brief instanceof RunBrief) {
+            return;
+        }
+
+        try {
+            if ($brief->status === RunBriefStatus::Draft && trim($this->runBriefDraftContent) !== trim((string) $brief->content)) {
+                $brief = $editDraft($brief, Auth::user(), $this->runBriefDraftContent);
+            }
+
+            $confirmBrief($brief, Auth::user());
+            $this->clearComputedCaches();
+            $this->syncRunBriefDraftContent();
+        } catch (BusinessRuleException $exception) {
+            $this->addError('runBrief', $exception->getMessage());
+        }
+    }
+
+    public function reviseRunBrief(): void
+    {
+        $this->resetErrorBag('runBrief');
+
+        if ($this->conversationId === null) {
+            return;
+        }
+
+        $conversation = $this->findConversationForProjectOrFail($this->conversationId);
+        $this->authorize('update', $conversation);
+
+        $confirmed = $this->activeRunBrief;
+
+        if (! $confirmed instanceof RunBrief || ! $confirmed->status->isConfirmed()) {
+            return;
+        }
+
+        DB::transaction(function () use ($conversation, $confirmed): void {
+            $conversation->runBriefs()
+                ->whereIn('status', [RunBriefStatus::Draft->value, RunBriefStatus::Failed->value])
+                ->delete();
+
+            RunBrief::create([
+                'ai_conversation_id' => $conversation->id,
+                'task_id' => $confirmed->task_id,
+                'content' => $confirmed->content,
+                'sources' => $confirmed->sources,
+                'status' => RunBriefStatus::Draft,
+                'error' => null,
+            ]);
+        });
+
+        $this->clearComputedCaches();
+        $this->syncRunBriefDraftContent();
     }
 
     private function findConversationForProjectOrFail(int $conversationId): AiConversation
@@ -1119,6 +1278,9 @@ class extends Component
             $this->conversations,
             $this->activeConversation,
             $this->linkedTask,
+            $this->activeRunBrief,
+            $this->hasPendingRunBrief,
+            $this->citedRunBriefMessages,
             $this->activeEffortState,
             $this->messages,
             $this->pendingAssistantMessages,
@@ -1138,6 +1300,30 @@ class extends Component
             $this->activeSourceSummary,
             $this->isProjectOwner,
         );
+    }
+
+    private function syncRunBriefDraftContent(): void
+    {
+        $brief = $this->activeRunBrief;
+
+        if (! $brief instanceof RunBrief) {
+            $this->runBriefDraftContent = '';
+            $this->syncedRunBriefSignature = null;
+
+            return;
+        }
+
+        $signature = sprintf(
+            '%d:%s:%s',
+            $brief->id,
+            $brief->status->value,
+            $brief->isPendingGeneration() ? 'pending' : 'ready',
+        );
+
+        if ($this->syncedRunBriefSignature !== $signature) {
+            $this->runBriefDraftContent = (string) $brief->content;
+            $this->syncedRunBriefSignature = $signature;
+        }
     }
 
     private function syncSelectedSource(): void
@@ -1267,7 +1453,7 @@ class extends Component
     data-conversation-id="{{ $this->conversationId ?? '' }}"
     data-pending-message-ids="{{ $this->pendingAssistantMessages->pluck('id')->implode(',') }}"
     data-pending-sequences="{{ json_encode((object) $this->pendingAssistantMessages->mapWithKeys(fn (\App\Models\AiMessage $message): array => [(string) $message->id => (int) $message->last_chunk_sequence])->all()) }}"
-    @if ($this->hasPendingReply) wire:poll.{{ $this->echoConnected ? '10s' : '2s' }} @endif
+    @if ($this->hasPendingReply || $this->hasPendingRunBrief) wire:poll.{{ $this->echoConnected ? '10s' : '2s' }} @endif
     class="max-w-7xl mx-auto w-full min-w-0 py-1 sm:py-2"
 >
     <div class="flex flex-col lg:flex-row gap-5 min-w-0 lg:h-[calc(100vh-8.5rem)]">
@@ -1373,7 +1559,7 @@ class extends Component
                     @else
                         @foreach ($this->messages as $message)
                             @if ($message->role === \App\Enums\AiMessageRole::User)
-                                <div wire:key="ai-message-{{ $message->id }}" class="flex flex-col items-end gap-1.5 min-w-0">
+                                <div id="ai-message-{{ $message->id }}" wire:key="ai-message-{{ $message->id }}" class="flex flex-col items-end gap-1.5 min-w-0">
                                     @if ($this->editingMessageId === $message->id)
                                         <form
                                             wire:submit="saveEditedMessage"
@@ -1432,7 +1618,7 @@ class extends Component
                                     @endif
                                 </div>
                             @else
-                                <div wire:key="ai-message-{{ $message->id }}" class="flex items-start gap-3 min-w-0">
+                                <div id="ai-message-{{ $message->id }}" wire:key="ai-message-{{ $message->id }}" class="flex items-start gap-3 min-w-0">
                                     <div class="size-8 rounded-xl bg-brand-tint text-accent-content flex items-center justify-center shrink-0 mt-0.5" aria-hidden="true">
                                         <flux:icon.sparkles class="size-4" />
                                     </div>
@@ -1651,6 +1837,13 @@ class extends Component
                                 </div>
                             @endif
                         @endforeach
+                    @endif
+
+                    @if ($this->activeConversation !== null && $this->linkedTask !== null)
+                        @include('components.projects.ask.run-brief-card', [
+                            'brief' => $this->activeRunBrief,
+                            'citedMessages' => $this->citedRunBriefMessages,
+                        ])
                     @endif
                 </div>
             </div>
