@@ -2,12 +2,15 @@
 
 use App\Actions\Companion\CancelAgentRunAction;
 use App\Actions\Companion\DecideAgentRunPermissionAction;
+use App\Actions\Companion\ExpireAgentRunStateAction;
 use App\Actions\Companion\StartAgentRunAction;
 use App\Console\Commands\ExpireAgentRunsCommand;
 use App\Enums\AgentKind;
 use App\Enums\AgentPermissionStatus;
 use App\Enums\AgentRunStatus;
 use App\Enums\CompanionAgentCli;
+use App\Enums\CompanionJobStatus;
+use App\Enums\CompanionJobType;
 use App\Exceptions\Companion\AgentPermissionAlreadyDecidedException;
 use App\Exceptions\Companion\AgentPermissionExpiredException;
 use App\Exceptions\Companion\AgentRunAlreadyFinishedException;
@@ -15,6 +18,7 @@ use App\Exceptions\Companion\InvalidAgentPermissionOptionException;
 use App\Models\AgentRun;
 use App\Models\AgentRunPermission;
 use App\Models\CompanionDevice;
+use App\Models\CompanionJob;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\User;
@@ -146,4 +150,208 @@ it('expires stale pending permissions and marks active runs of offline devices a
 
     expect(collect($scheduledCommands)->contains(fn (string $command): bool => str_contains($command, 'companion:expire-runs')))
         ->toBeTrue();
+});
+
+describe('ExpireAgentRunStateAction companion jobs', function (): void {
+    it('marks a claimed companion job as failed with the timeout reason when its waiting run expires', function (): void {
+        $this->freezeSecond();
+
+        $owner = User::factory()->create();
+        $device = CompanionDevice::factory()->for($owner)->create([
+            'last_seen_at' => now()->subSeconds(5),
+        ]);
+
+        $run = AgentRun::factory()->for($owner)->for($device)->waitingForUser()->create([
+            'waiting_since' => now()->subMinutes(31),
+        ]);
+
+        $job = CompanionJob::factory()->for($device)->for($owner)->claimed()->create([
+            'type' => CompanionJobType::AgentRun,
+            'payload' => ['agent_run_id' => $run->id],
+        ]);
+
+        app(ExpireAgentRunStateAction::class)();
+
+        $freshRun = $run->fresh();
+        $freshJob = $job->fresh();
+
+        expect($freshRun->status)->toBe(AgentRunStatus::Cancelled)
+            ->and($freshRun->stop_reason)->toBe(AgentRun::WAITING_TIMEOUT_STOP_REASON)
+            ->and($freshJob->status)->toBe(CompanionJobStatus::Failed)
+            ->and($freshJob->result)->toBe(['reason' => AgentRun::WAITING_TIMEOUT_FAILURE_REASON])
+            ->and($freshJob->completed_at?->equalTo(now()))->toBeTrue();
+    });
+
+    it('marks a claimed companion job as failed with the offline reason when its run fails on an offline device', function (): void {
+        $this->freezeSecond();
+
+        $owner = User::factory()->create();
+        $offlineDevice = CompanionDevice::factory()->for($owner)->create([
+            'last_seen_at' => now()->subSeconds(CompanionDevice::ONLINE_WINDOW_SECONDS + 5),
+        ]);
+
+        $run = AgentRun::factory()->for($owner)->for($offlineDevice)->running()->create();
+
+        $job = CompanionJob::factory()->for($offlineDevice)->for($owner)->claimed()->create([
+            'type' => CompanionJobType::AgentRun,
+            'payload' => ['agent_run_id' => $run->id],
+        ]);
+
+        app(ExpireAgentRunStateAction::class)();
+
+        $freshRun = $run->fresh();
+        $freshJob = $job->fresh();
+
+        expect($freshRun->status)->toBe(AgentRunStatus::Failed)
+            ->and($freshRun->failure_reason)->toBe(AgentRun::OFFLINE_FAILURE_REASON)
+            ->and($freshJob->status)->toBe(CompanionJobStatus::Failed)
+            ->and($freshJob->result)->toBe(['reason' => AgentRun::OFFLINE_FAILURE_REASON])
+            ->and($freshJob->completed_at?->equalTo(now()))->toBeTrue();
+    });
+
+    it('leaves a claimed companion job untouched when its waiting run has not yet timed out', function (): void {
+        $this->freezeSecond();
+
+        $owner = User::factory()->create();
+        $device = CompanionDevice::factory()->for($owner)->create([
+            'last_seen_at' => now()->subSeconds(5),
+        ]);
+
+        $run = AgentRun::factory()->for($owner)->for($device)->waitingForUser()->create([
+            'waiting_since' => now()->subMinutes(29),
+        ]);
+
+        $job = CompanionJob::factory()->for($device)->for($owner)->claimed()->create([
+            'type' => CompanionJobType::AgentRun,
+            'payload' => ['agent_run_id' => $run->id],
+        ]);
+
+        app(ExpireAgentRunStateAction::class)();
+
+        $freshJob = $job->fresh();
+
+        expect($run->fresh()->status)->toBe(AgentRunStatus::WaitingForUser)
+            ->and($freshJob->status)->toBe(CompanionJobStatus::Claimed)
+            ->and($freshJob->result)->toBeNull()
+            ->and($freshJob->completed_at)->toBeNull();
+    });
+
+    it('leaves a claimed companion job for a different run untouched when another run expires', function (): void {
+        $this->freezeSecond();
+
+        $owner = User::factory()->create();
+        $expiredDevice = CompanionDevice::factory()->for($owner)->create([
+            'last_seen_at' => now()->subSeconds(5),
+        ]);
+        $activeDevice = CompanionDevice::factory()->for($owner)->create([
+            'last_seen_at' => now()->subSeconds(5),
+        ]);
+
+        $expiredRun = AgentRun::factory()->for($owner)->for($expiredDevice)->waitingForUser()->create([
+            'waiting_since' => now()->subMinutes(31),
+        ]);
+        $otherRun = AgentRun::factory()->for($owner)->for($activeDevice)->running()->create();
+
+        $expiredJob = CompanionJob::factory()->for($expiredDevice)->for($owner)->claimed()->create([
+            'type' => CompanionJobType::AgentRun,
+            'payload' => ['agent_run_id' => $expiredRun->id],
+        ]);
+        $otherJob = CompanionJob::factory()->for($activeDevice)->for($owner)->claimed()->create([
+            'type' => CompanionJobType::AgentRun,
+            'payload' => ['agent_run_id' => $otherRun->id],
+        ]);
+
+        app(ExpireAgentRunStateAction::class)();
+
+        expect($expiredJob->fresh()->status)->toBe(CompanionJobStatus::Failed)
+            ->and($otherJob->fresh()->status)->toBe(CompanionJobStatus::Claimed)
+            ->and($otherJob->fresh()->result)->toBeNull()
+            ->and($otherJob->fresh()->completed_at)->toBeNull();
+    });
+
+    it('marks a pending companion job as failed when its run is expired', function (): void {
+        $this->freezeSecond();
+
+        $owner = User::factory()->create();
+        $offlineDevice = CompanionDevice::factory()->for($owner)->create([
+            'last_seen_at' => now()->subSeconds(CompanionDevice::ONLINE_WINDOW_SECONDS + 5),
+        ]);
+
+        $run = AgentRun::factory()->for($owner)->for($offlineDevice)->create([
+            'status' => AgentRunStatus::Pending,
+        ]);
+
+        $job = CompanionJob::factory()->for($offlineDevice)->for($owner)->create([
+            'type' => CompanionJobType::AgentRun,
+            'payload' => ['agent_run_id' => $run->id],
+            'status' => CompanionJobStatus::Pending,
+            'expires_at' => now()->addSeconds(CompanionJob::PENDING_TTL_SECONDS),
+        ]);
+
+        app(ExpireAgentRunStateAction::class)();
+
+        $freshJob = $job->fresh();
+
+        expect($run->fresh()->status)->toBe(AgentRunStatus::Failed)
+            ->and($freshJob->status)->toBe(CompanionJobStatus::Failed)
+            ->and($freshJob->result)->toBe(['reason' => AgentRun::OFFLINE_FAILURE_REASON])
+            ->and($freshJob->completed_at?->equalTo(now()))->toBeTrue();
+    });
+
+    it('expires runs without error when no companion job exists for those runs', function (): void {
+        $this->freezeSecond();
+
+        $owner = User::factory()->create();
+        $onlineDevice = CompanionDevice::factory()->for($owner)->create([
+            'last_seen_at' => now()->subSeconds(5),
+        ]);
+        $offlineDevice = CompanionDevice::factory()->for($owner)->create([
+            'last_seen_at' => now()->subSeconds(CompanionDevice::ONLINE_WINDOW_SECONDS + 5),
+        ]);
+
+        $waitingRun = AgentRun::factory()->for($owner)->for($onlineDevice)->waitingForUser()->create([
+            'waiting_since' => now()->subMinutes(31),
+        ]);
+        $offlineRun = AgentRun::factory()->for($owner)->for($offlineDevice)->running()->create();
+
+        $summary = app(ExpireAgentRunStateAction::class)();
+
+        expect($summary['timed_out_waiting_runs'])->toBe(1)
+            ->and($summary['failed_runs'])->toBe(1)
+            ->and($waitingRun->fresh()->status)->toBe(AgentRunStatus::Cancelled)
+            ->and($offlineRun->fresh()->status)->toBe(AgentRunStatus::Failed)
+            ->and(CompanionJob::query()->count())->toBe(0);
+    });
+
+    it('does not modify a companion job that is already completed when its run expires', function (): void {
+        $this->freezeSecond();
+
+        $owner = User::factory()->create();
+        $device = CompanionDevice::factory()->for($owner)->create([
+            'last_seen_at' => now()->subSeconds(5),
+        ]);
+
+        $run = AgentRun::factory()->for($owner)->for($device)->waitingForUser()->create([
+            'waiting_since' => now()->subMinutes(31),
+        ]);
+
+        $completedAt = now()->subMinutes(10);
+        $job = CompanionJob::factory()->for($device)->for($owner)->create([
+            'type' => CompanionJobType::AgentRun,
+            'payload' => ['agent_run_id' => $run->id],
+            'status' => CompanionJobStatus::Completed,
+            'result' => ['agent_run_id' => $run->id, 'status' => 'completed'],
+            'claimed_at' => now()->subMinutes(32),
+            'completed_at' => $completedAt,
+        ]);
+
+        app(ExpireAgentRunStateAction::class)();
+
+        $freshJob = $job->fresh();
+
+        expect($run->fresh()->status)->toBe(AgentRunStatus::Cancelled)
+            ->and($freshJob->status)->toBe(CompanionJobStatus::Completed)
+            ->and($freshJob->result)->toBe(['agent_run_id' => $run->id, 'status' => 'completed'])
+            ->and($freshJob->completed_at?->equalTo($completedAt))->toBeTrue();
+    });
 });
