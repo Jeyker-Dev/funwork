@@ -28,6 +28,7 @@ class StoreAgentRunReplyRequest extends FormRequest
     {
         return [
             'body' => ['required', 'string', 'max:'.AgentRunReply::MAX_BODY_LENGTH],
+            'mode_id' => ['nullable', 'string', 'max:'.AgentRunReply::MAX_MODE_ID_LENGTH],
         ];
     }
 
@@ -40,6 +41,8 @@ class StoreAgentRunReplyRequest extends FormRequest
             'body.required' => 'Please enter a reply for the agent.',
             'body.string' => 'The reply must be text.',
             'body.max' => 'The reply may not be greater than :max characters.',
+            'mode_id.string' => 'The reply mode must be text.',
+            'mode_id.max' => 'The reply mode may not be greater than :max characters.',
         ];
     }
 }

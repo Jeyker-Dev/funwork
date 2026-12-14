@@ -3,12 +3,14 @@
 use App\Actions\Companion\CancelAgentRunAction;
 use App\Actions\Companion\DecideAgentRunPermissionAction;
 use App\Actions\Companion\SendAgentRunReplyAction;
+use App\Enums\AgentKind;
 use App\Enums\AgentPermissionStatus;
 use App\Enums\AgentRunStatus;
 use App\Enums\TaskStepStatus;
 use App\Exceptions\BusinessRuleException;
 use App\Http\Requests\AgentRuns\StoreAgentRunReplyRequest;
 use App\Models\AgentRun;
+use App\Models\AgentRunReply;
 use App\Models\Project;
 use App\Models\Task;
 use App\Support\AgentRunPresenter;
@@ -25,6 +27,8 @@ new #[Layout('layouts.app')]
 #[Title('Agent Run')]
 class extends Component
 {
+    private const string EXECUTE_PLAN_REPLY_BODY = 'Execute the plan.';
+
     #[Locked]
     public int $projectId;
 
@@ -175,6 +179,16 @@ class extends Component
 
     public function sendReply(SendAgentRunReplyAction $sendReply): void
     {
+        $this->submitReply($sendReply, $this->replyBody);
+    }
+
+    public function executePlan(SendAgentRunReplyAction $sendReply): void
+    {
+        $this->submitReply($sendReply, self::EXECUTE_PLAN_REPLY_BODY, AgentRunReply::MODE_BUILD);
+    }
+
+    private function submitReply(SendAgentRunReplyAction $sendReply, string $body, ?string $modeId = null): void
+    {
         $this->resetErrorBag('replyBody');
 
         $this->authorize('view', $this->project);
@@ -183,19 +197,24 @@ class extends Component
 
         $replyRequest = new StoreAgentRunReplyRequest;
         $validator = Validator::make(
-            ['body' => trim($this->replyBody)],
+            [
+                'body' => trim($body),
+                'mode_id' => $modeId,
+            ],
             $replyRequest->rules(),
             $replyRequest->messages(),
         );
 
         if ($validator->fails()) {
-            $this->addError('replyBody', $validator->errors()->first('body'));
+            $firstError = $validator->errors()->first('body') ?: $validator->errors()->first('mode_id');
+            $this->addError('replyBody', $firstError);
 
             return;
         }
 
         try {
-            $sendReply($run, Auth::user(), $validator->validated()['body']);
+            $validated = $validator->validated();
+            $sendReply($run, Auth::user(), $validated['body'], $validated['mode_id'] ?? null);
         } catch (BusinessRuleException $exception) {
             $this->addError('replyBody', $exception->getMessage());
             Flux::toast($exception->getMessage(), variant: 'danger');
@@ -204,7 +223,10 @@ class extends Component
             return;
         }
 
-        $this->replyBody = '';
+        if ($modeId === null) {
+            $this->replyBody = '';
+        }
+
         $this->clearRunCaches();
         Flux::toast(__('Reply sent.'), variant: 'success');
     }
@@ -877,15 +899,30 @@ class extends Component
                                     ></textarea>
                                 </div>
 
-                                <flux:button
-                                    type="submit"
-                                    variant="primary"
-                                    icon="paper-airplane"
-                                    data-test="send-reply-button"
-                                    class="shrink-0 max-md:min-h-11"
-                                >
-                                    {{ __('Send') }}
-                                </flux:button>
+                                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                    <flux:button
+                                        type="submit"
+                                        variant="{{ $run->agent === AgentKind::OpenCode ? 'filled' : 'primary' }}"
+                                        icon="paper-airplane"
+                                        data-test="send-reply-button"
+                                        class="shrink-0 max-md:min-h-11"
+                                    >
+                                        {{ __('Send') }}
+                                    </flux:button>
+
+                                    @if ($run->agent === AgentKind::OpenCode)
+                                        <flux:button
+                                            type="button"
+                                            variant="primary"
+                                            icon="play"
+                                            wire:click="executePlan"
+                                            data-test="execute-plan-button"
+                                            class="shrink-0 max-md:min-h-11"
+                                        >
+                                            {{ __('Execute the plan') }}
+                                        </flux:button>
+                                    @endif
+                                </div>
                             </div>
 
                             <flux:error name="replyBody" />

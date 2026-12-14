@@ -8,6 +8,7 @@ enum CompanionAgentCli: string
     case Codex = 'codex';
     case GeminiCli = 'gemini-cli';
     case Antigravity = 'antigravity';
+    case OpenCode = 'opencode';
 
     public function label(): string
     {
@@ -16,6 +17,7 @@ enum CompanionAgentCli: string
             self::Codex => 'Codex',
             self::GeminiCli => 'Gemini CLI',
             self::Antigravity => 'Antigravity',
+            self::OpenCode => 'OpenCode',
         };
     }
 }

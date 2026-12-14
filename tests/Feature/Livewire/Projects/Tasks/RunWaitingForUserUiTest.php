@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\AgentKind;
 use App\Enums\AgentRunStatus;
 use App\Http\Requests\AgentRuns\StoreAgentRunReplyRequest;
 use App\Models\AgentRun;
@@ -159,5 +160,65 @@ describe('WaitingForUser', function (): void {
             ->assertDontSee('Approval run')
             ->assertDontSee('Running run')
             ->assertDontSee('Completed run');
+    });
+
+    it('shows the Execute the plan button only for OpenCode runs in WaitingForUser and clicking it stores a build reply', function (): void {
+        $owner = User::factory()->create();
+        $project = Project::factory()->for($owner, 'owner')->create();
+        $task = Task::factory()->for($project)->create();
+        $device = CompanionDevice::factory()->for($owner)->create();
+
+        foreach ([AgentKind::Antigravity, AgentKind::ClaudeCode] as $otherAgent) {
+            $otherRun = AgentRun::factory()->for($owner)->for($device)->for($project)->for($task)->waitingForUser()->create([
+                'agent' => $otherAgent,
+            ]);
+
+            Livewire::actingAs($owner)
+                ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $otherRun])
+                ->assertOk()
+                ->assertDontSeeHtml('data-test="execute-plan-button"')
+                ->assertDontSee('Execute the plan');
+        }
+
+        foreach ([
+            AgentRunStatus::Pending,
+            AgentRunStatus::Running,
+            AgentRunStatus::AwaitingApproval,
+            AgentRunStatus::Completed,
+            AgentRunStatus::Failed,
+            AgentRunStatus::Cancelled,
+        ] as $nonWaitingStatus) {
+            $nonWaitingRun = AgentRun::factory()->for($owner)->for($device)->for($project)->for($task)->create([
+                'agent' => AgentKind::OpenCode,
+                'status' => $nonWaitingStatus,
+                'started_at' => $nonWaitingStatus === AgentRunStatus::Pending ? null : now()->subMinute(),
+                'finished_at' => $nonWaitingStatus->isTerminal() ? now() : null,
+            ]);
+
+            Livewire::actingAs($owner)
+                ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $nonWaitingRun])
+                ->assertOk()
+                ->assertDontSeeHtml('data-test="execute-plan-button"')
+                ->assertDontSee('Execute the plan');
+        }
+
+        $openCodeWaitingRun = AgentRun::factory()->for($owner)->for($device)->for($project)->for($task)->waitingForUser()->create([
+            'agent' => AgentKind::OpenCode,
+        ]);
+
+        Livewire::actingAs($owner)
+            ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $openCodeWaitingRun])
+            ->assertOk()
+            ->assertSeeHtml('data-test="execute-plan-button"')
+            ->assertSee('Execute the plan')
+            ->call('executePlan')
+            ->assertHasNoErrors();
+
+        $reply = AgentRunReply::query()->where('agent_run_id', $openCodeWaitingRun->id)->first();
+        expect($reply)->not->toBeNull()
+            ->and($reply->body)->toBe('Execute the plan.')
+            ->and($reply->mode_id)->toBe('build')
+            ->and($reply->user_id)->toBe($owner->id)
+            ->and($reply->delivered_at)->toBeNull();
     });
 });

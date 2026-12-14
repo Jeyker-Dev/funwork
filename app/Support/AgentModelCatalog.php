@@ -253,7 +253,7 @@ class AgentModelCatalog
 
         $modelLabel = match ($agent) {
             AgentKind::Antigravity => self::formatDisplayLabel($model, $reportedName),
-            AgentKind::ClaudeCode => filled($reportedName) ? $reportedName : trim($model),
+            AgentKind::ClaudeCode, AgentKind::OpenCode => filled($reportedName) ? $reportedName : trim($model),
         };
 
         return "{$agentLabel} · {$modelLabel} on {$deviceLabel}";

@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'agent_run_id',
     'user_id',
     'body',
+    'mode_id',
     'delivered_at',
 ])]
 class AgentRunReply extends Model
@@ -20,6 +21,10 @@ class AgentRunReply extends Model
     use HasFactory;
 
     public const int MAX_BODY_LENGTH = 10_000;
+
+    public const int MAX_MODE_ID_LENGTH = 64;
+
+    public const string MODE_BUILD = 'build';
 
     /**
      * @return array<string, string>
@@ -49,6 +54,7 @@ class AgentRunReply extends Model
         return [
             'id' => $this->id,
             'body' => $this->body,
+            'mode_id' => $this->mode_id,
             'created_at' => $this->created_at?->toIso8601String(),
         ];
     }

@@ -116,3 +116,30 @@ it('formats Claude Code assistant message header labels using reported model nam
         ->and(AgentModelCatalog::formatHeaderLabel('haiku', 'MacBook-Pro', null, AgentKind::ClaudeCode))
         ->toBe('Claude Code · haiku on MacBook-Pro');
 });
+
+it('formats OpenCode assistant message header labels using reported model name or raw id fallback', function () {
+    $device = new CompanionDevice([
+        'name' => 'MacBook-Pro',
+        'agent_models' => [
+            CompanionAgentCli::OpenCode->value => [
+                'current_model_id' => 'opencode/big-pickle',
+                'models' => [
+                    ['id' => 'opencode/big-pickle', 'name' => 'Big Pickle'],
+                ],
+            ],
+        ],
+    ]);
+
+    expect(AgentModelCatalog::formatHeaderLabel(null, 'MacBook-Pro', $device, AgentKind::OpenCode))
+        ->toBe('OpenCode on MacBook-Pro')
+        ->and(AgentModelCatalog::formatHeaderLabel('', 'MacBook-Pro', $device, AgentKind::OpenCode))
+        ->toBe('OpenCode on MacBook-Pro')
+        ->and(AgentModelCatalog::formatHeaderLabel('Antigravity', 'MacBook-Pro', $device, AgentKind::OpenCode))
+        ->toBe('OpenCode on MacBook-Pro')
+        ->and(AgentModelCatalog::formatHeaderLabel('opencode/big-pickle', 'MacBook-Pro', $device, AgentKind::OpenCode))
+        ->toBe('OpenCode · Big Pickle on MacBook-Pro')
+        ->and(AgentModelCatalog::formatHeaderLabel('anthropic/claude-sonnet-4', 'MacBook-Pro', $device, AgentKind::OpenCode))
+        ->toBe('OpenCode · anthropic/claude-sonnet-4 on MacBook-Pro')
+        ->and(AgentModelCatalog::formatHeaderLabel('opencode/big-pickle', 'MacBook-Pro', null, AgentKind::OpenCode))
+        ->toBe('OpenCode · opencode/big-pickle on MacBook-Pro');
+});

@@ -387,3 +387,36 @@ it('forbids another user from starting an AgentRun from someone else\'s RunBrief
     expect(AgentRun::query()->count())->toBe(0)
         ->and(CompanionJob::query()->count())->toBe(0);
 });
+
+it('starts an OpenCode run when the device detected opencode and rejects with CompanionAgentMissingException when missing', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+
+    $deviceWithoutOpenCode = CompanionDevice::factory()->for($user)->create([
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20'],
+        ],
+    ]);
+
+    expect(fn () => app(StartAgentRunAction::class)($user, $task, $deviceWithoutOpenCode, AgentKind::OpenCode))
+        ->toThrow(CompanionAgentMissingException::class);
+
+    expect(AgentRun::query()->count())->toBe(0);
+
+    $deviceWithOpenCode = CompanionDevice::factory()->for($user)->create([
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::OpenCode->value, 'version' => '1.19.6'],
+        ],
+    ]);
+
+    $run = app(StartAgentRunAction::class)($user, $task, $deviceWithOpenCode, AgentKind::OpenCode);
+
+    expect($run)->toBeInstanceOf(AgentRun::class)
+        ->and($run->agent)->toBe(AgentKind::OpenCode)
+        ->and($run->status)->toBe(AgentRunStatus::Pending);
+});
