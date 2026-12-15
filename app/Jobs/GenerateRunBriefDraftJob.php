@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Actions\RunBriefs\CompleteRunBriefDraftAction;
+use App\Actions\RunBriefs\CreateRunBriefDraftCompanionJobAction;
 use App\Actions\RunBriefs\RequestRunBriefDraftAction;
 use App\Actions\RunBriefs\Support\RunBriefPromptBuilder;
 use App\Exceptions\AiConversations\MissingAiConnectionException;
@@ -29,7 +30,7 @@ class GenerateRunBriefDraftJob implements ShouldBeUnique, ShouldQueue
 
     public const int JOB_TIMEOUT_SECONDS = 90;
 
-    private const string GENERIC_ERROR_MESSAGE = 'Something went wrong. Try again.';
+    private const string GENERIC_ERROR_MESSAGE = RunBrief::GENERATION_FAILURE_MESSAGE;
 
     private const string PROJECT_ACCESS_LOST_MESSAGE = 'You no longer have access to this project.';
 
@@ -55,6 +56,7 @@ class GenerateRunBriefDraftJob implements ShouldBeUnique, ShouldQueue
         AiProviderResolver $resolver,
         RunBriefPromptBuilder $promptBuilder,
         CompleteRunBriefDraftAction $completeDraft,
+        CreateRunBriefDraftCompanionJobAction $createCompanionJob,
     ): void {
         $draft = $this->runBrief->fresh([
             'conversation.project',
@@ -83,6 +85,12 @@ class GenerateRunBriefDraftJob implements ShouldBeUnique, ShouldQueue
 
         if (! $conversation->user->can('view', $conversation->project)) {
             $draft->markFailedIfDraft(self::PROJECT_ACCESS_LOST_MESSAGE);
+
+            return;
+        }
+
+        if ($conversation->usesCompanionDevice()) {
+            $this->createCompanionDraftJob($draft, $conversation, $task, $promptBuilder, $createCompanionJob);
 
             return;
         }
@@ -120,6 +128,20 @@ class GenerateRunBriefDraftJob implements ShouldBeUnique, ShouldQueue
 
         if ($draft instanceof RunBrief) {
             $draft->markFailedIfDraft(self::GENERIC_ERROR_MESSAGE);
+        }
+    }
+
+    private function createCompanionDraftJob(
+        RunBrief $draft,
+        AiConversation $conversation,
+        Task $task,
+        RunBriefPromptBuilder $promptBuilder,
+        CreateRunBriefDraftCompanionJobAction $createCompanionJob,
+    ): void {
+        try {
+            $createCompanionJob($draft, $conversation, $promptBuilder->build($conversation, $task, $this->historyCap));
+        } catch (BusinessRuleException $exception) {
+            $draft->markFailedIfDraft($exception->getMessage());
         }
     }
 

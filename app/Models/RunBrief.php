@@ -23,6 +23,8 @@ class RunBrief extends Model
     /** @use HasFactory<RunBriefFactory> */
     use HasFactory;
 
+    public const string GENERATION_FAILURE_MESSAGE = 'Something went wrong. Try again.';
+
     /**
      * @var array<string, mixed>
      */
