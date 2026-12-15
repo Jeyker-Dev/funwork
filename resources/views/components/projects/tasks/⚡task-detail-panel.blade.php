@@ -1,12 +1,18 @@
 <?php
 
+use App\Actions\AiConversations\StartAiConversationAction;
+use App\Actions\TaskSteps\AddTaskStepAction;
+use App\Actions\TaskSteps\MoveTaskStepAction;
 use App\Enums\AreaColor;
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
+use App\Enums\TaskStepMoveDirection;
+use App\Enums\TaskStepStatus;
 use App\Exceptions\BusinessRuleException;
 use App\Livewire\Forms\TaskForm;
 use App\Models\Project;
 use App\Models\Task;
+use App\Models\TaskStep;
 use App\Models\User;
 use App\Support\DateHelper;
 use App\Support\MarkdownChecklist;
@@ -34,6 +40,8 @@ new class extends Component
     public bool $deleted = false;
 
     public bool $showAllRuns = false;
+
+    public string $newStepTitle = '';
 
     public function mount(Project $project, int $taskId): void
     {
@@ -95,6 +103,52 @@ new class extends Component
         $this->showAllRuns = true;
     }
 
+    public function addStep(string $title, AddTaskStepAction $addTaskStep): void
+    {
+        $this->resetErrorBag('newStepTitle');
+        $task = $this->loadAuthorizedTask('update');
+
+        try {
+            ($addTaskStep)(Auth::user(), $task, $title);
+        } catch (BusinessRuleException $exception) {
+            $this->addError('newStepTitle', $exception->getMessage());
+
+            return;
+        }
+
+        $this->newStepTitle = '';
+    }
+
+    public function moveStepUp(int $stepId, MoveTaskStepAction $moveTaskStep): void
+    {
+        $this->moveStep($stepId, TaskStepMoveDirection::Up, $moveTaskStep);
+    }
+
+    public function moveStepDown(int $stepId, MoveTaskStepAction $moveTaskStep): void
+    {
+        $this->moveStep($stepId, TaskStepMoveDirection::Down, $moveTaskStep);
+    }
+
+    public function discussInAsk(StartAiConversationAction $startConversation): void
+    {
+        $this->authorize('view', $this->project);
+        $task = $this->loadAuthorizedTask('view');
+
+        try {
+            $conversation = $startConversation(
+                user: Auth::user(),
+                project: $this->project,
+                task: $task,
+            );
+        } catch (BusinessRuleException $exception) {
+            Flux::toast($exception->getMessage(), variant: 'danger');
+
+            return;
+        }
+
+        $this->redirect(route('project.ask', [$this->project, $conversation]), navigate: true);
+    }
+
     public function requestDelete(): void
     {
         $this->loadAuthorizedTask('delete');
@@ -139,6 +193,7 @@ new class extends Component
                 'due' => null,
                 'createdLabel' => '—',
                 'descriptionHtml' => '',
+                'steps' => new Collection,
                 'agentRunsCount' => 0,
                 'visibleRuns' => new Collection,
             ];
@@ -151,6 +206,7 @@ new class extends Component
             ? $this->project->areas->firstWhere('id', (int) $this->form->areaId)
             : null;
         $due = TaskDuePresenter::fromDateString($this->form->dueDate, $selectedStatus, $localToday);
+        $steps = $task->steps()->with('completedByRun')->get();
 
         $user = Auth::user();
         $agentRuns = $user instanceof User
@@ -174,9 +230,23 @@ new class extends Component
             'due' => $due,
             'createdLabel' => $task->created_at?->timezone($timezone)->format('M j') ?? '—',
             'descriptionHtml' => MarkdownChecklist::toInteractiveHtml($this->form->description),
+            'steps' => $steps,
             'agentRunsCount' => $agentRunsCount,
             'visibleRuns' => $this->showAllRuns ? $agentRuns : $agentRuns->take(3),
         ];
+    }
+
+    private function moveStep(int $stepId, TaskStepMoveDirection $direction, MoveTaskStepAction $moveTaskStep): void
+    {
+        $task = $this->loadAuthorizedTask('view');
+
+        $step = TaskStep::with('task.project')
+            ->where('task_id', $task->id)
+            ->findOrFail($stepId);
+
+        $this->authorize('update', $step);
+
+        ($moveTaskStep)(Auth::user(), $step, $direction);
     }
 
     private function loadAuthorizedTask(string $ability): Task
@@ -231,19 +301,18 @@ new class extends Component
                     </div>
 
                     <div class="flex items-center gap-1.5">
-                        <flux:modal.trigger :name="'run-with-agent-'.$taskId">
-                            <flux:button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                icon="command-line"
-                                aria-label="{{ __('Run with agent') }}"
-                                data-test="run-with-agent-button"
-                                class="shrink-0 max-md:min-h-11 max-sm:min-w-11 max-sm:gap-0 max-sm:px-2.5"
-                            >
-                                <span class="hidden sm:inline">{{ __('Run with agent') }}</span>
-                            </flux:button>
-                        </flux:modal.trigger>
+                        <flux:button
+                            type="button"
+                            size="sm"
+                            variant="primary"
+                            icon="chat-bubble-left-ellipsis"
+                            wire:click="discussInAsk"
+                            aria-label="{{ __('Discuss in Ask') }}"
+                            data-test="discuss-in-ask-button"
+                            class="shrink-0 max-md:min-h-11 max-sm:min-w-11 max-sm:gap-0 max-sm:px-2.5"
+                        >
+                            <span class="hidden sm:inline">{{ __('Discuss in Ask') }}</span>
+                        </flux:button>
 
                         <button
                             type="button"
@@ -377,6 +446,131 @@ new class extends Component
                     @endif
                 </div>
 
+                {{-- Steps --}}
+                <section aria-labelledby="panel-steps-{{ $taskId }}" class="space-y-3 pt-4 border-t border-ghost">
+                    <div class="flex items-center justify-between gap-2">
+                        <h3 id="panel-steps-{{ $taskId }}" class="font-headline font-semibold text-xs text-ink-muted">
+                            {{ __('Steps') }}
+                        </h3>
+                        <span class="font-mono text-xs text-ink-muted tabular-nums">
+                            {{ $steps->count() }}
+                        </span>
+                    </div>
+
+                    @if($steps->isEmpty())
+                        <div class="rounded-xl border border-ghost bg-surface-low/60 p-3.5 space-y-2.5">
+                            <p class="text-sm text-ink-subtle">
+                                {{ __('No steps yet. Discuss this task in Ask to agree on the steps.') }}
+                            </p>
+                            <flux:button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                icon="chat-bubble-left-ellipsis"
+                                wire:click="discussInAsk"
+                                data-test="steps-empty-discuss-in-ask-button"
+                                class="max-md:min-h-11"
+                            >
+                                {{ __('Discuss in Ask') }}
+                            </flux:button>
+                        </div>
+                    @else
+                        <ol aria-label="{{ __('Steps') }}" class="space-y-2">
+                            @foreach($steps as $step)
+                                <li
+                                    wire:key="task-step-{{ $step->id }}"
+                                    class="group flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-2.5 rounded-lg bg-surface-card border border-ghost hover:bg-surface-low/60 transition-colors"
+                                >
+                                    <div class="flex-1 min-w-0 flex items-center gap-2">
+                                        <span class="w-5 text-xs font-mono font-medium text-ink-muted tabular-nums shrink-0">
+                                            {{ $loop->iteration }}
+                                        </span>
+                                        <span class="text-sm font-medium text-ink min-w-0 break-words">
+                                            {{ $step->title }}
+                                        </span>
+                                    </div>
+
+                                    <div class="flex items-center gap-1 shrink-0">
+                                        <button
+                                            type="button"
+                                            aria-label="{{ __('Reorder step') }}"
+                                            class="size-7 max-md:min-h-11 max-md:min-w-11 rounded-lg flex items-center justify-center text-ink-muted sm:hover:text-ink sm:hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand transition-colors cursor-grab"
+                                        >
+                                            <flux:icon name="bars-2" class="size-4" aria-hidden="true" />
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            wire:click="moveStepUp({{ $step->id }})"
+                                            @disabled($loop->first)
+                                            aria-label="{{ __('Move step up') }}"
+                                            class="size-7 max-md:min-h-11 max-md:min-w-11 rounded-lg flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-low disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand transition-colors cursor-pointer"
+                                        >
+                                            <flux:icon name="arrow-up" class="size-4" aria-hidden="true" />
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            wire:click="moveStepDown({{ $step->id }})"
+                                            @disabled($loop->last)
+                                            aria-label="{{ __('Move step down') }}"
+                                            class="size-7 max-md:min-h-11 max-md:min-w-11 rounded-lg flex items-center justify-center text-ink-muted hover:text-ink hover:bg-surface-low disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand transition-colors cursor-pointer"
+                                        >
+                                            <flux:icon name="arrow-down" class="size-4" aria-hidden="true" />
+                                        </button>
+                                    </div>
+
+                                    <div class="w-full sm:w-auto pl-7 sm:pl-0 flex items-center gap-2 shrink-0">
+                                        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium {{ $step->status->chipClasses() }}">
+                                            @if($step->status === TaskStepStatus::Running)
+                                                <span class="size-1.5 rounded-full bg-brand shrink-0" aria-hidden="true"></span>
+                                            @elseif($step->status === TaskStepStatus::Done)
+                                                <flux:icon name="check" class="size-3 shrink-0" aria-hidden="true" />
+                                            @endif
+                                            <span>{{ __($step->status->label()) }}</span>
+                                        </span>
+
+                                        @if($step->completed_by_run_id !== null)
+                                            <a
+                                                href="{{ route('show.agent-run', [$project, $task, $step->completed_by_run_id]) }}"
+                                                wire:navigate
+                                                class="text-xs font-mono text-accent-content hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                                            >
+                                                {{ __('Run #:id', ['id' => $step->completed_by_run_id]) }}
+                                            </a>
+                                        @endif
+                                    </div>
+                                </li>
+                            @endforeach
+                        </ol>
+                    @endif
+
+                    <div class="space-y-1.5 pt-1">
+                        <div class="flex items-center gap-2">
+                            <label for="panel-new-step-{{ $taskId }}" class="sr-only">{{ __('Add a step') }}</label>
+                            <input
+                                id="panel-new-step-{{ $taskId }}"
+                                type="text"
+                                wire:model="newStepTitle"
+                                x-on:keydown.enter.prevent="if (! $event.isComposing) { $wire.addStep($wire.newStepTitle) }"
+                                aria-label="{{ __('Add a step') }}"
+                                @if($errors->has('newStepTitle')) aria-invalid="true" @endif
+                                placeholder="{{ __('Add a step') }}"
+                                class="flex-1 min-w-0 px-3 py-2 bg-surface-low border border-ghost rounded-lg text-sm text-ink placeholder-ink-subtle focus:bg-surface-card focus:border-brand-strong focus:outline-none"
+                            />
+                            <button
+                                type="button"
+                                x-on:click="$wire.addStep($wire.newStepTitle)"
+                                aria-label="{{ __('Add') }}"
+                                class="px-3.5 py-2 max-md:min-h-11 rounded-lg bg-surface-card border border-ghost hover:bg-surface-low text-xs font-semibold text-ink transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand shrink-0 cursor-pointer"
+                            >
+                                {{ __('Add') }}
+                            </button>
+                        </div>
+                        <flux:error name="newStepTitle" />
+                    </div>
+                </section>
+
                 {{-- Agent runs --}}
                 <section aria-labelledby="panel-agent-runs-{{ $taskId }}" class="space-y-3 pt-4 border-t border-ghost">
                     <div class="flex items-center gap-2">
@@ -390,7 +584,7 @@ new class extends Component
 
                     @if($visibleRuns->isEmpty())
                         <p class="text-sm text-ink-subtle">
-                            {{ __('No runs yet. Start one with Run with agent.') }}
+                            {{ __('No runs yet. Start one from a confirmed brief in Ask.') }}
                         </p>
                     @else
                         <div class="space-y-1.5">
@@ -505,11 +699,5 @@ new class extends Component
         </form>
     </aside>
 </div>
-
-<livewire:projects.tasks.run-with-agent-modal
-    :project="$project"
-    :task="$task"
-    :key="'run-with-agent-'.$task->id"
-/>
 @endif
 </div>

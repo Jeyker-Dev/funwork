@@ -2,21 +2,117 @@
 
 namespace App\Support;
 
+use App\Enums\AcpPlanEntryStatus;
 use App\Enums\AgentPermissionStatus;
+use App\Enums\TaskStepStatus;
 use App\Models\AgentRun;
 use App\Models\AgentRunEvent;
 use App\Models\AgentRunPermission;
+use App\Models\AgentRunReply;
+use App\Models\TaskStep;
+use Carbon\CarbonInterface;
 
 class AgentRunPresenter
 {
+    private const string DEFAULT_TOOL_KIND = 'execute';
+
     /**
-     * Build view data for the run timeline, usage, pending approvals, and diff.
+     * @var list<string>
+     */
+    private const array RESOLVED_TOOL_STATUSES = [
+        'completed',
+        'failed',
+        'error',
+        'cancelled',
+    ];
+
+    /**
+     * Build summary metrics and labels for a run row on the project runs list.
+     *
+     * @return array{
+     *     statusLabel: string,
+     *     duration: ?string,
+     *     commandsCount: int,
+     *     filesChangedCount: ?int,
+     * }
+     */
+    public function listSummary(AgentRun $run): array
+    {
+        return [
+            'statusLabel' => $run->status->label(),
+            'duration' => $this->durationText($run),
+            'commandsCount' => $this->commandsCount($run),
+            'filesChangedCount' => $this->filesChangedCount($run),
+        ];
+    }
+
+    private function durationText(AgentRun $run): ?string
+    {
+        if ($run->started_at !== null && $run->finished_at !== null) {
+            return $run->formattedDuration();
+        }
+
+        if ($run->started_at !== null && $run->isActive()) {
+            return $run->formattedElapsedDuration();
+        }
+
+        return null;
+    }
+
+    private function commandsCount(AgentRun $run): int
+    {
+        $resolvedKinds = [];
+
+        foreach ($run->events as $event) {
+            if ($event->type !== 'tool_call' && $event->type !== 'tool_call_update') {
+                continue;
+            }
+
+            $payload = is_array($event->payload) ? $event->payload : [];
+            $resolved = $this->resolveToolCallMeta($event, $payload);
+            $lookupKey = $resolved['lookupKey'];
+
+            if ($resolved['kind'] !== null || ! isset($resolvedKinds[$lookupKey])) {
+                $resolvedKinds[$lookupKey] = $resolved['kind'] ?? self::DEFAULT_TOOL_KIND;
+            }
+        }
+
+        return count(array_filter(
+            $resolvedKinds,
+            static fn (string $kind): bool => $kind === self::DEFAULT_TOOL_KIND,
+        ));
+    }
+
+    private function filesChangedCount(AgentRun $run): ?int
+    {
+        $diffStat = is_array($run->diff_stat) ? $run->diff_stat : null;
+        if ($diffStat === null) {
+            return null;
+        }
+
+        foreach (['files', 'files_changed'] as $key) {
+            if (is_numeric($diffStat[$key] ?? null)) {
+                return (int) $diffStat[$key];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Build view data for the run timeline, usage, plan, pending approvals, and diff.
      *
      * @return array{
      *     sessionTitle: ?string,
      *     totalTokens: ?int,
      *     timeline: list<array<string, mixed>>,
+     *     resolvedCommands: list<array<string, mixed>>,
+     *     resolvedCommandsAllSucceeded: bool,
      *     pendingPermissions: list<AgentRunPermission>,
+     *     plan: array{
+     *         steps: list<array{id: int, title: string, status: TaskStepStatus, completedByRunId: ?int}>,
+     *         extras: list<array{content: string, priority: ?string, status: TaskStepStatus}>,
+     *     },
      *     diff: array{
      *         lines: list<array{type: string, content: string}>,
      *         files: list<array{path: string, insertions: int, deletions: int}>,
@@ -36,10 +132,17 @@ class AgentRunPresenter
         $toolIndexes = [];
         $thoughtGroupNumber = 0;
         $resolvedQueue = array_values($resolvedPermissions);
+        $replyQueue = $run->relationLoaded('replies')
+            ? $run->replies->values()->all()
+            : [];
 
         foreach ($run->events as $event) {
-            while ($resolvedQueue !== [] && $this->shouldInsertPermissionBeforeEvent($resolvedQueue[0], $event)) {
+            while ($resolvedQueue !== [] && $this->shouldInsertBeforeEvent($resolvedQueue[0]->created_at, $event)) {
                 $timeline[] = $this->permissionRow(array_shift($resolvedQueue));
+            }
+
+            while ($replyQueue !== [] && $this->shouldInsertBeforeEvent($replyQueue[0]->created_at, $event)) {
+                $timeline[] = $this->replyRow(array_shift($replyQueue));
             }
 
             $payload = is_array($event->payload) ? $event->payload : [];
@@ -104,11 +207,21 @@ class AgentRunPresenter
 
             if ($event->type === 'tool_call' || $event->type === 'tool_call_update') {
                 $this->mergeToolCall($timeline, $toolIndexes, $event, $payload);
+
+                continue;
+            }
+
+            if ($event->type === AgentRunEvent::TYPE_PLAN) {
+                continue;
             }
         }
 
         foreach ($resolvedQueue as $remainingPermission) {
             $timeline[] = $this->permissionRow($remainingPermission);
+        }
+
+        foreach ($replyQueue as $remainingReply) {
+            $timeline[] = $this->replyRow($remainingReply);
         }
 
         foreach ($timeline as $index => $entry) {
@@ -117,12 +230,97 @@ class AgentRunPresenter
             }
         }
 
+        [$visibleTimeline, $resolvedCommands, $resolvedCommandsAllSucceeded] = $this->partitionResolvedCommands($timeline);
+
         return [
             'sessionTitle' => $sessionTitle,
             'totalTokens' => $this->totalTokens($usage),
-            'timeline' => $timeline,
+            'timeline' => $visibleTimeline,
+            'resolvedCommands' => $resolvedCommands,
+            'resolvedCommandsAllSucceeded' => $resolvedCommandsAllSucceeded,
             'pendingPermissions' => $pendingPermissions,
+            'plan' => $this->presentPlan($run),
             'diff' => $this->parseDiff($run->diff),
+        ];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $timeline
+     * @return array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>, 2: bool}
+     */
+    private function partitionResolvedCommands(array $timeline): array
+    {
+        $visibleTimeline = [];
+        $resolvedCommands = [];
+        $allSucceeded = true;
+
+        foreach ($timeline as $entry) {
+            $isResolvedCommand = $entry['type'] === 'tool_call'
+                && ($entry['kind'] ?? null) === self::DEFAULT_TOOL_KIND
+                && in_array($entry['statusKey'] ?? '', self::RESOLVED_TOOL_STATUSES, true);
+
+            if (! $isResolvedCommand) {
+                $visibleTimeline[] = $entry;
+
+                continue;
+            }
+
+            if (($entry['statusKey'] ?? '') !== 'completed') {
+                $allSucceeded = false;
+            }
+
+            $resolvedCommands[] = $entry;
+        }
+
+        return [$visibleTimeline, $resolvedCommands, $allSucceeded];
+    }
+
+    /**
+     * @return array{
+     *     steps: list<array{id: int, title: string, status: TaskStepStatus, completedByRunId: ?int}>,
+     *     extras: list<array{content: string, priority: ?string, status: TaskStepStatus}>,
+     * }
+     */
+    private function presentPlan(AgentRun $run): array
+    {
+        $steps = ($run->task?->steps ?? collect())
+            ->map(static fn (TaskStep $step): array => [
+                'id' => $step->id,
+                'title' => $step->title,
+                'status' => $step->status,
+                'completedByRunId' => $step->completed_by_run_id,
+            ])
+            ->values()
+            ->all();
+
+        $rawExtras = is_array($run->plan_extras) ? $run->plan_extras : [];
+        $extras = [];
+
+        foreach ($rawExtras as $entry) {
+            if (! is_array($entry) || ! is_string($entry['content'] ?? null)) {
+                continue;
+            }
+
+            $content = trim($entry['content']);
+            if ($content === '') {
+                continue;
+            }
+
+            $rawPriority = $entry['priority'] ?? null;
+            $rawStatus = $entry['status'] ?? null;
+
+            $extras[] = [
+                'content' => $content,
+                'priority' => is_string($rawPriority) && trim($rawPriority) !== '' ? trim($rawPriority) : null,
+                'status' => is_string($rawStatus)
+                    ? (AcpPlanEntryStatus::tryFrom(trim($rawStatus))?->toTaskStepStatus() ?? TaskStepStatus::Pending)
+                    : TaskStepStatus::Pending,
+            ];
+        }
+
+        return [
+            'steps' => $steps,
+            'extras' => $extras,
         ];
     }
 
@@ -155,13 +353,28 @@ class AgentRunPresenter
         return [$pending, $resolved];
     }
 
-    private function shouldInsertPermissionBeforeEvent(AgentRunPermission $permission, AgentRunEvent $event): bool
+    private function shouldInsertBeforeEvent(?CarbonInterface $itemCreatedAt, AgentRunEvent $event): bool
     {
-        if ($permission->created_at === null || $event->created_at === null) {
+        if ($itemCreatedAt === null || $event->created_at === null) {
             return false;
         }
 
-        return $permission->created_at->lt($event->created_at);
+        return $itemCreatedAt->lt($event->created_at);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function replyRow(AgentRunReply $reply): array
+    {
+        return [
+            'type' => 'reply',
+            'key' => 'reply-'.$reply->id,
+            'author' => $reply->user?->name ?? 'You',
+            'text' => $reply->body,
+            'delivered' => $reply->delivered_at !== null,
+            'timestamp' => $reply->created_at?->format('H:i:s'),
+        ];
     }
 
     /**
@@ -185,19 +398,36 @@ class AgentRunPresenter
     }
 
     /**
+     * @param  array<string, mixed>  $payload
+     * @return array{toolCallId: ?string, lookupKey: string, kind: ?string}
+     */
+    private function resolveToolCallMeta(AgentRunEvent $event, array $payload): array
+    {
+        $rawCallId = $payload['toolCallId'] ?? null;
+        $toolCallId = is_string($rawCallId) && $rawCallId !== '' ? $rawCallId : null;
+        $lookupKey = $toolCallId ?? 'seq-'.$event->sequence;
+        $kind = is_string($payload['kind'] ?? null) && trim($payload['kind']) !== ''
+            ? strtolower(trim($payload['kind']))
+            : null;
+
+        return [
+            'toolCallId' => $toolCallId,
+            'lookupKey' => $lookupKey,
+            'kind' => $kind,
+        ];
+    }
+
+    /**
      * @param  list<array<string, mixed>>  $timeline
      * @param  array<string, int>  $toolIndexes
      * @param  array<string, mixed>  $payload
      */
     private function mergeToolCall(array &$timeline, array &$toolIndexes, AgentRunEvent $event, array $payload): void
     {
-        $rawCallId = $payload['toolCallId'] ?? null;
-        $toolCallId = is_string($rawCallId) && $rawCallId !== '' ? $rawCallId : null;
-        $lookupKey = $toolCallId ?? 'seq-'.$event->sequence;
-
-        $kind = is_string($payload['kind'] ?? null) && trim($payload['kind']) !== ''
-            ? strtolower(trim($payload['kind']))
-            : null;
+        $meta = $this->resolveToolCallMeta($event, $payload);
+        $toolCallId = $meta['toolCallId'];
+        $lookupKey = $meta['lookupKey'];
+        $kind = $meta['kind'];
         $title = $this->extractToolTitle($payload);
         $rawStatus = is_string($payload['status'] ?? null) && trim($payload['status']) !== ''
             ? strtolower(trim($payload['status']))
@@ -230,7 +460,7 @@ class AgentRunPresenter
             'type' => 'tool_call',
             'key' => 'tool-'.$lookupKey,
             'toolCallId' => $toolCallId ?? $lookupKey,
-            'kind' => $kind ?? 'execute',
+            'kind' => $kind ?? self::DEFAULT_TOOL_KIND,
             'title' => $title ?? 'Tool call',
             'statusKey' => $resolvedStatus,
             'statusLabel' => $this->formatToolStatus($resolvedStatus),

@@ -2,15 +2,21 @@
 
 use App\Actions\Companion\CancelAgentRunAction;
 use App\Actions\Companion\DecideAgentRunPermissionAction;
+use App\Actions\Companion\SendAgentRunReplyAction;
+use App\Enums\AgentKind;
 use App\Enums\AgentPermissionStatus;
 use App\Enums\AgentRunStatus;
+use App\Enums\TaskStepStatus;
 use App\Exceptions\BusinessRuleException;
+use App\Http\Requests\AgentRuns\StoreAgentRunReplyRequest;
 use App\Models\AgentRun;
+use App\Models\AgentRunReply;
 use App\Models\Project;
 use App\Models\Task;
 use App\Support\AgentRunPresenter;
 use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Validator;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
@@ -21,6 +27,8 @@ new #[Layout('layouts.app')]
 #[Title('Agent Run')]
 class extends Component
 {
+    private const string EXECUTE_PLAN_REPLY_BODY = 'Execute the plan.';
+
     #[Locked]
     public int $projectId;
 
@@ -31,6 +39,10 @@ class extends Component
     public int $runId;
 
     public string $tab = 'activity';
+
+    public bool $followLatest = true;
+
+    public string $replyBody = '';
 
     public function mount(Project $project, Task $task, AgentRun $run): void
     {
@@ -71,6 +83,8 @@ class extends Component
                 'companionDevice:id,name,platform,companion_version',
                 'events',
                 'permissions',
+                'replies.user:id,name',
+                'task.steps',
             ])
             ->findOrFail($this->runId);
     }
@@ -95,6 +109,11 @@ class extends Component
         if (in_array($tab, ['activity', 'diff'], true)) {
             $this->tab = $tab;
         }
+    }
+
+    public function toggleFollowLatest(): void
+    {
+        $this->followLatest = ! $this->followLatest;
     }
 
     public function approvePermission(
@@ -158,6 +177,60 @@ class extends Component
         Flux::toast(__('Run cancellation requested.'), variant: 'success');
     }
 
+    public function sendReply(SendAgentRunReplyAction $sendReply): void
+    {
+        $this->submitReply($sendReply, $this->replyBody);
+    }
+
+    public function executePlan(SendAgentRunReplyAction $sendReply): void
+    {
+        $this->submitReply($sendReply, self::EXECUTE_PLAN_REPLY_BODY, AgentRunReply::MODE_BUILD);
+    }
+
+    private function submitReply(SendAgentRunReplyAction $sendReply, string $body, ?string $modeId = null): void
+    {
+        $this->resetErrorBag('replyBody');
+
+        $this->authorize('view', $this->project);
+        $this->authorize('view', $this->task);
+        $run = $this->loadAuthorizedRun('view');
+
+        $replyRequest = new StoreAgentRunReplyRequest;
+        $validator = Validator::make(
+            [
+                'body' => trim($body),
+                'mode_id' => $modeId,
+            ],
+            $replyRequest->rules(),
+            $replyRequest->messages(),
+        );
+
+        if ($validator->fails()) {
+            $firstError = $validator->errors()->first('body') ?: $validator->errors()->first('mode_id');
+            $this->addError('replyBody', $firstError);
+
+            return;
+        }
+
+        try {
+            $validated = $validator->validated();
+            $sendReply($run, Auth::user(), $validated['body'], $validated['mode_id'] ?? null);
+        } catch (BusinessRuleException $exception) {
+            $this->addError('replyBody', $exception->getMessage());
+            Flux::toast($exception->getMessage(), variant: 'danger');
+            $this->clearRunCaches();
+
+            return;
+        }
+
+        if ($modeId === null) {
+            $this->replyBody = '';
+        }
+
+        $this->clearRunCaches();
+        Flux::toast(__('Reply sent.'), variant: 'success');
+    }
+
     private function loadAuthorizedRun(string $ability): AgentRun
     {
         $run = AgentRun::query()
@@ -201,7 +274,11 @@ class extends Component
     $run = $this->run;
     $viewData = $this->viewData;
     $timeline = $viewData['timeline'];
+    $resolvedCommands = $viewData['resolvedCommands'];
+    $resolvedCommandsAllSucceeded = $viewData['resolvedCommandsAllSucceeded'];
     $pendingPermissions = $viewData['pendingPermissions'];
+    $activityEventCount = count($timeline) + count($resolvedCommands);
+    $plan = $viewData['plan'];
     $diff = $viewData['diff'];
     $diffStat = is_array($run->diff_stat) ? $run->diff_stat : null;
     $diffFilesCount = $diffStat['files'] ?? $diffStat['files_changed'] ?? count($diff['files']);
@@ -381,6 +458,7 @@ class extends Component
             type="button"
             wire:click="setTab('activity')"
             data-test="tab-activity"
+            aria-controls="run-activity-panel"
             @class([
                 'inline-flex items-center gap-2 pb-3 text-sm font-semibold border-b-2 transition-colors cursor-pointer max-md:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
                 'border-brand text-ink' => $tab === 'activity',
@@ -389,7 +467,7 @@ class extends Component
         >
             <span>{{ __('Activity') }}</span>
             <span class="px-2 py-0.5 rounded-full text-xs bg-surface-high text-ink-muted tabular-nums">
-                {{ count($timeline) }}
+                {{ $activityEventCount }}
             </span>
         </button>
 
@@ -397,6 +475,7 @@ class extends Component
             type="button"
             wire:click="setTab('diff')"
             data-test="tab-diff"
+            aria-controls="run-diff-panel"
             @class([
                 'inline-flex items-center gap-2 pb-3 text-sm font-semibold border-b-2 transition-colors cursor-pointer max-md:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
                 'border-brand text-ink' => $tab === 'diff',
@@ -418,8 +497,73 @@ class extends Component
         {{-- Left Column: Activity or Diff --}}
         <section class="lg:col-span-8 space-y-4 min-w-0">
             @if ($tab === 'activity')
+                <div id="run-activity-panel" class="space-y-4 min-w-0">
                 <flux:error name="permission" />
 
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <h2 class="font-headline font-semibold text-sm text-ink">
+                        {{ __('Activity') }}
+                    </h2>
+
+                    <button
+                        type="button"
+                        wire:click="toggleFollowLatest"
+                        data-test="follow-latest-toggle"
+                        aria-pressed="{{ $followLatest ? 'true' : 'false' }}"
+                        aria-controls="run-activity-feed"
+                        @class([
+                            'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold transition-colors cursor-pointer max-md:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
+                            'bg-brand-tint border-brand/25 text-brand-deep dark:text-blue-300' => $followLatest,
+                            'bg-surface-low border-ghost text-ink-muted hover:text-ink' => ! $followLatest,
+                        ])
+                    >
+                        <span @class([
+                            'size-1.5 rounded-full shrink-0',
+                            'bg-brand' => $followLatest,
+                            'bg-ink-muted' => ! $followLatest,
+                        ]) aria-hidden="true"></span>
+                        <span>{{ $followLatest ? __('Follow latest') : __('Paused') }}</span>
+                    </button>
+                </div>
+
+                <div
+                    id="run-activity-feed"
+                    data-following="{{ $followLatest ? 'true' : 'false' }}"
+                    data-event-count="{{ $activityEventCount }}"
+                    class="space-y-4 min-w-0"
+                    x-data="{
+                        lastCount: {{ $activityEventCount }},
+                        observer: null,
+                        init() {
+                            this.observer = new MutationObserver(() => {
+                                const following = this.$el.dataset.following === 'true';
+                                const nextCount = Number(this.$el.dataset.eventCount || 0);
+                                if (following && nextCount > this.lastCount) {
+                                    this.$nextTick(() => {
+                                        const target = this.$refs.feedBottom;
+                                        if (target) {
+                                            const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                                            target.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+                                        }
+                                    });
+                                }
+                                this.lastCount = nextCount;
+                            });
+                            this.observer.observe(this.$el, {
+                                childList: true,
+                                subtree: true,
+                                attributes: true,
+                                attributeFilter: ['data-event-count', 'data-following'],
+                            });
+                        },
+                        destroy() {
+                            if (this.observer) {
+                                this.observer.disconnect();
+                                this.observer = null;
+                            }
+                        }
+                    }"
+                >
                 @if ($run->started_at || $run->created_at)
                     <div class="flex items-center justify-center py-1">
                         <span class="px-3 py-1 rounded-full bg-surface-low text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
@@ -428,7 +572,7 @@ class extends Component
                     </div>
                 @endif
 
-                @if ($timeline === [] && $pendingPermissions === [])
+                @if ($timeline === [] && $pendingPermissions === [] && $resolvedCommands === [])
                     <div class="bg-surface-card rounded-2xl border border-ghost shadow-ambient p-8 text-center space-y-2">
                         <p class="font-headline font-semibold text-base text-ink">
                             {{ $run->isActive() ? __('Waiting for agent activity…') : __('No activity recorded for this run.') }}
@@ -439,6 +583,46 @@ class extends Component
                             </p>
                         @endif
                     </div>
+                @endif
+
+                @if ($resolvedCommands !== [])
+                    <details
+                        data-test="resolved-commands"
+                        class="bg-surface-card rounded-xl border border-ghost overflow-hidden min-w-0"
+                    >
+                        <summary class="px-4 py-2.5 flex items-center justify-between gap-3 text-xs font-medium text-ink hover:bg-surface-low/70 transition-colors cursor-pointer list-none select-none max-md:min-h-11">
+                            <span class="inline-flex items-center gap-2 tabular-nums">
+                                <flux:icon.command-line class="size-4 text-ink-muted shrink-0" aria-hidden="true" />
+                                <span>
+                                    {{ trans_choice(':count command|:count commands', count($resolvedCommands), ['count' => count($resolvedCommands)]).($resolvedCommandsAllSucceeded ? ' ✓' : '') }}
+                                </span>
+                            </span>
+
+                            <flux:icon.chevron-down class="size-4 text-ink-subtle shrink-0" aria-hidden="true" />
+                        </summary>
+
+                        <ul class="border-t border-ghost px-4 py-2.5 space-y-1.5 font-mono text-xs text-ink-muted bg-surface-low/50">
+                            @foreach ($resolvedCommands as $command)
+                                <li
+                                    wire:key="resolved-command-{{ $command['toolCallId'] }}"
+                                    class="flex items-center justify-between gap-3 min-w-0"
+                                >
+                                    <span class="flex items-center gap-2 min-w-0">
+                                        <span aria-hidden="true" @class([
+                                            'shrink-0',
+                                            'text-emerald-600 dark:text-emerald-400' => $command['statusKey'] === 'completed',
+                                            'text-danger dark:text-red-400' => in_array($command['statusKey'], ['failed', 'error'], true),
+                                            'text-ink-subtle' => ! in_array($command['statusKey'], ['completed', 'failed', 'error'], true),
+                                        ])>{{ $command['statusKey'] === 'completed' ? '✓' : '✕' }}</span>
+                                        <span class="text-ink break-all">{{ $command['title'] }}</span>
+                                    </span>
+                                    @if ($command['statusKey'] !== 'completed')
+                                        <span class="text-[11px] shrink-0">{{ __($command['statusLabel']) }}</span>
+                                    @endif
+                                </li>
+                            @endforeach
+                        </ul>
+                    </details>
                 @endif
 
                 @foreach ($timeline as $entry)
@@ -545,11 +729,40 @@ class extends Component
                                 {{ __($entry['statusLabel']) }}
                             </span>
                         </div>
+                    @elseif ($entry['type'] === 'reply')
+                        <article
+                            wire:key="{{ $entry['key'] }}"
+                            data-test="run-reply-entry"
+                            class="bg-brand-tint/40 rounded-2xl border border-brand/20 p-5 space-y-2 min-w-0"
+                        >
+                            <div class="flex items-center justify-between gap-3">
+                                <div class="flex items-center gap-2">
+                                    <span class="font-headline font-semibold text-sm text-ink">
+                                        {{ $entry['author'] }}
+                                    </span>
+                                    @if (! $entry['delivered'])
+                                        <span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface-card border border-ghost text-ink-muted">
+                                            {{ __('Queued') }}
+                                        </span>
+                                    @endif
+                                </div>
+
+                                @if ($entry['timestamp'])
+                                    <span class="text-xs font-mono text-ink-subtle tabular-nums">{{ $entry['timestamp'] }}</span>
+                                @endif
+                            </div>
+
+                            <p class="text-sm text-ink leading-relaxed whitespace-pre-wrap break-words">{{ $entry['text'] }}</p>
+                        </article>
                     @endif
                 @endforeach
+                <div x-ref="feedBottom" aria-hidden="true"></div>
+                </div>
 
                 {{-- Pending Command Approval Cards --}}
-                @foreach ($pendingPermissions as $permission)
+                @if ($pendingPermissions !== [])
+                    <div data-test="sticky-pending-approvals" class="sticky bottom-4 z-20 space-y-3">
+                        @foreach ($pendingPermissions as $permission)
                     @php
                         $expiresTimestamp = $permission->expires_at->timestamp;
                     @endphp
@@ -597,7 +810,7 @@ class extends Component
 
                             <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 text-xs font-semibold">
                                 <span class="size-1.5 rounded-full bg-amber-500" aria-hidden="true"></span>
-                                {{ __('Awaiting approval') }}
+                                {{ __(AgentRunStatus::AwaitingApproval->label()) }}
                             </span>
                         </div>
 
@@ -655,8 +868,70 @@ class extends Component
                             </flux:button>
                         </div>
                     </div>
-                @endforeach
+                        @endforeach
+                    </div>
+                @endif
+
+                {{-- Sticky Reply Box (shown only in WaitingForUser) --}}
+                @if ($run->status === AgentRunStatus::WaitingForUser)
+                    <div data-test="sticky-reply-box" class="sticky bottom-4 z-20">
+                        <form
+                            wire:submit="sendReply"
+                            class="bg-surface-card rounded-2xl border border-ghost border-l-4 border-l-brand shadow-ambient p-4 space-y-2.5 min-w-0"
+                        >
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <label for="run-reply-input" class="block text-xs font-semibold text-ink">
+                                    {{ __('Reply to the agent') }}
+                                </label>
+                                <span class="text-[11px] text-ink-muted">
+                                    {{ __('Run stays open. Reply below to continue.') }}
+                                </span>
+                            </div>
+
+                            <div class="flex flex-col sm:flex-row sm:items-end gap-2">
+                                <div class="flex-1 min-w-0">
+                                    <textarea
+                                        id="run-reply-input"
+                                        wire:model="replyBody"
+                                        rows="2"
+                                        placeholder="{{ __('Send follow-up instructions or clarify acceptance criteria...') }}"
+                                        class="w-full min-w-0 px-3 py-2 bg-surface border border-ghost rounded-lg text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 resize-y"
+                                    ></textarea>
+                                </div>
+
+                                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                    <flux:button
+                                        type="submit"
+                                        variant="{{ $run->agent === AgentKind::OpenCode ? 'filled' : 'primary' }}"
+                                        icon="paper-airplane"
+                                        data-test="send-reply-button"
+                                        class="shrink-0 max-md:min-h-11"
+                                    >
+                                        {{ __('Send') }}
+                                    </flux:button>
+
+                                    @if ($run->agent === AgentKind::OpenCode)
+                                        <flux:button
+                                            type="button"
+                                            variant="primary"
+                                            icon="play"
+                                            wire:click="executePlan"
+                                            data-test="execute-plan-button"
+                                            class="shrink-0 max-md:min-h-11"
+                                        >
+                                            {{ __('Execute the plan') }}
+                                        </flux:button>
+                                    @endif
+                                </div>
+                            </div>
+
+                            <flux:error name="replyBody" />
+                        </form>
+                    </div>
+                @endif
+                </div>
             @else
+                <div id="run-diff-panel" class="space-y-4 min-w-0">
                 {{-- Diff Tab --}}
                 @if ($diff['isTruncated'])
                     <flux:callout variant="warning" icon="exclamation-triangle" inline>
@@ -691,6 +966,7 @@ class extends Component
                         </div>
                     </div>
                 @endif
+                </div>
             @endif
         </section>
 
@@ -704,6 +980,85 @@ class extends Component
                     <p class="text-sm text-ink whitespace-pre-wrap break-words">{{ $run->failure_reason }}</p>
                 </div>
             @endif
+
+            {{-- Plan Card --}}
+            <div class="bg-surface-card rounded-2xl border border-ghost shadow-ambient p-5 space-y-4 min-w-0">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                        {{ __('Plan') }}
+                    </h2>
+
+                    @if ($plan['steps'] !== [])
+                        <span class="px-2 py-0.5 rounded-full text-xs font-medium bg-surface-high text-ink-muted tabular-nums">
+                            {{ count($plan['steps']) }}
+                        </span>
+                    @endif
+                </div>
+
+                @if ($plan['steps'] === [] && $plan['extras'] === [])
+                    <p class="text-sm text-ink-muted">
+                        {{ __('No steps for this task yet.') }}
+                    </p>
+                @else
+                    @if ($plan['steps'] !== [])
+                        <ol aria-label="{{ __('Plan steps') }}" class="space-y-2">
+                            @foreach ($plan['steps'] as $step)
+                                <li
+                                    wire:key="run-plan-step-{{ $step['id'] }}"
+                                    class="flex items-start justify-between gap-2.5 p-2.5 rounded-lg bg-surface-low/60 min-w-0"
+                                >
+                                    <div class="flex items-start gap-2 min-w-0 flex-1">
+                                        <span class="w-4 text-xs font-mono font-medium text-ink-muted tabular-nums shrink-0 pt-0.5">
+                                            {{ $loop->iteration }}
+                                        </span>
+                                        <span class="text-sm font-medium text-ink min-w-0 break-words">
+                                            {{ $step['title'] }}
+                                        </span>
+                                    </div>
+
+                                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 {{ $step['status']->chipClasses() }}">
+                                        @if ($step['status'] === TaskStepStatus::Running)
+                                            <span class="size-1.5 rounded-full bg-brand shrink-0" aria-hidden="true"></span>
+                                        @elseif ($step['status'] === TaskStepStatus::Done)
+                                            <flux:icon name="check" class="size-3 shrink-0" aria-hidden="true" />
+                                        @endif
+                                        <span>{{ __($step['status']->label()) }}</span>
+                                    </span>
+                                </li>
+                            @endforeach
+                        </ol>
+                    @endif
+
+                    @if ($plan['extras'] !== [])
+                        <ul aria-label="{{ __('Extra plan items') }}" class="space-y-2">
+                            @foreach ($plan['extras'] as $extraIndex => $extra)
+                                <li
+                                    wire:key="run-plan-extra-{{ $extraIndex }}"
+                                    class="flex items-start justify-between gap-2.5 p-2.5 rounded-lg bg-surface-low/60 min-w-0"
+                                >
+                                    <div class="min-w-0 flex-1 space-y-1">
+                                        <span class="text-sm text-ink block min-w-0 break-words">
+                                            {{ $extra['content'] }}
+                                        </span>
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface-high text-ink-muted">
+                                            {{ __('Extra') }}
+                                        </span>
+                                    </div>
+
+                                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 {{ $extra['status']->chipClasses() }}">
+                                        @if ($extra['status'] === TaskStepStatus::Running)
+                                            <span class="size-1.5 rounded-full bg-brand shrink-0" aria-hidden="true"></span>
+                                        @elseif ($extra['status'] === TaskStepStatus::Done)
+                                            <flux:icon name="check" class="size-3 shrink-0" aria-hidden="true" />
+                                        @endif
+                                        <span>{{ __($extra['status']->label()) }}</span>
+                                    </span>
+                                </li>
+                            @endforeach
+                        </ul>
+                    @endif
+                @endif
+            </div>
 
             {{-- Changes Card --}}
             <div class="bg-surface-card rounded-2xl border border-ghost shadow-ambient p-5 space-y-4 min-w-0">

@@ -89,6 +89,16 @@ class Task extends Model
         return $this->hasMany(AgentRun::class)->latest('id');
     }
 
+    public function aiConversations(): HasMany
+    {
+        return $this->hasMany(AiConversation::class, 'task_id');
+    }
+
+    public function steps(): HasMany
+    {
+        return $this->hasMany(TaskStep::class)->orderBy('position')->orderBy('id');
+    }
+
     /**
      * Alias required by route scopeBindings() on /projects/{project}/tasks/{task}/runs/{run}.
      */

@@ -3,19 +3,28 @@
 use App\Actions\Companion\StartAgentRunAction;
 use App\Enums\AgentKind;
 use App\Enums\AgentRunStatus;
+use App\Enums\AiMessageRole;
+use App\Enums\AiMessageStatus;
 use App\Enums\CompanionAgentCli;
 use App\Enums\CompanionJobStatus;
 use App\Enums\CompanionJobType;
+use App\Enums\TaskStepStatus;
 use App\Exceptions\Companion\CompanionAgentMissingException;
 use App\Exceptions\Companion\CompanionDeviceOfflineException;
 use App\Exceptions\Companion\CompanionDeviceRevokedException;
 use App\Exceptions\Companion\DeviceAlreadyHasActiveRunException;
 use App\Exceptions\Companion\ProjectNotLinkedToDeviceException;
+use App\Exceptions\RunBriefs\RunBriefNotConfirmedException;
+use App\Exceptions\RunBriefs\RunBriefTaskMismatchException;
 use App\Models\AgentRun;
+use App\Models\AiConversation;
+use App\Models\AiMessage;
 use App\Models\CompanionDevice;
 use App\Models\CompanionJob;
 use App\Models\Project;
+use App\Models\RunBrief;
 use App\Models\Task;
+use App\Models\TaskStep;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 
@@ -214,4 +223,200 @@ it('rejects starting an agent run when the device is offline, revoked, unlinked,
     $secondRun = app(StartAgentRunAction::class)($owner, $task, $busyDevice, AgentKind::Antigravity);
     expect($secondRun->id)->not->toBeNull()
         ->and(AgentRun::query()->count())->toBe(2);
+});
+
+it('stores agent_runs.brief with content, citations, criteria, and steps when starting from a confirmed RunBrief', function () {
+    $this->freezeSecond();
+
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create([
+        'title' => 'Implement brief launch',
+        'description' => "- [ ] Snapshot brief\n- [ ] Use snapshot prompt",
+    ]);
+    TaskStep::factory()->for($task)->create([
+        'title' => 'Update StartAgentRunAction',
+        'position' => 0,
+        'status' => TaskStepStatus::Pending,
+    ]);
+    TaskStep::factory()->for($task)->create([
+        'title' => 'Update formattedPrompt',
+        'position' => 1,
+        'status' => TaskStepStatus::Done,
+    ]);
+
+    $conversation = AiConversation::factory()->forTask($task)->create(['user_id' => $user->id]);
+    $message = AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::Assistant,
+        'status' => AiMessageStatus::Completed,
+    ]);
+
+    $confirmedBrief = RunBrief::factory()->confirmed()->create([
+        'ai_conversation_id' => $conversation->id,
+        'task_id' => $task->id,
+        'content' => 'Implement brief snapshot inside StartAgentRunAction transaction.',
+        'sources' => [$message->id],
+    ]);
+
+    $device = CompanionDevice::factory()->for($user)->create([
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+    ]);
+
+    $run = app(StartAgentRunAction::class)($user, $task, $device, AgentKind::Antigravity, $confirmedBrief);
+
+    expect($run->brief)->toMatchArray([
+        'run_brief_id' => $confirmedBrief->id,
+        'ai_conversation_id' => $conversation->id,
+        'content' => 'Implement brief snapshot inside StartAgentRunAction transaction.',
+        'sources' => [$message->id],
+        'acceptance_criteria' => "- [ ] Snapshot brief\n- [ ] Use snapshot prompt",
+        'steps' => [
+            ['title' => 'Update StartAgentRunAction', 'position' => 0, 'status' => 'pending'],
+            ['title' => 'Update formattedPrompt', 'position' => 1, 'status' => 'done'],
+        ],
+    ]);
+});
+
+it('rejects starting an AgentRun from a draft RunBrief with RunBriefNotConfirmedException', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+    $conversation = AiConversation::factory()->forTask($task)->create(['user_id' => $user->id]);
+    $draftBrief = RunBrief::factory()->draft()->create([
+        'ai_conversation_id' => $conversation->id,
+        'task_id' => $task->id,
+        'content' => 'Draft only.',
+    ]);
+
+    $device = CompanionDevice::factory()->for($user)->create([
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+    ]);
+
+    expect(fn () => app(StartAgentRunAction::class)($user, $task, $device, AgentKind::Antigravity, $draftBrief))
+        ->toThrow(RunBriefNotConfirmedException::class);
+
+    expect(AgentRun::query()->count())->toBe(0)
+        ->and(CompanionJob::query()->count())->toBe(0);
+});
+
+it('rejects starting an AgentRun from a RunBrief of another task with RunBriefTaskMismatchException', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $taskA = Task::factory()->for($project)->create();
+    $taskB = Task::factory()->for($project)->create();
+    $conversationB = AiConversation::factory()->forTask($taskB)->create(['user_id' => $user->id]);
+    $briefB = RunBrief::factory()->confirmed()->create([
+        'ai_conversation_id' => $conversationB->id,
+        'task_id' => $taskB->id,
+        'content' => 'Brief for task B.',
+    ]);
+
+    $device = CompanionDevice::factory()->for($user)->create([
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+    ]);
+
+    expect(fn () => app(StartAgentRunAction::class)($user, $taskA, $device, AgentKind::Antigravity, $briefB))
+        ->toThrow(RunBriefTaskMismatchException::class);
+
+    expect(AgentRun::query()->count())->toBe(0)
+        ->and(CompanionJob::query()->count())->toBe(0);
+});
+
+it('stores no AgentRun and no RunBrief snapshot when the device is busy', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+    $conversation = AiConversation::factory()->forTask($task)->create(['user_id' => $user->id]);
+    $confirmedBrief = RunBrief::factory()->confirmed()->create([
+        'ai_conversation_id' => $conversation->id,
+        'task_id' => $task->id,
+        'content' => 'Should roll back on busy device.',
+    ]);
+
+    $device = CompanionDevice::factory()->for($user)->create([
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+    ]);
+
+    // Start an initial run without a brief so the device is busy.
+    app(StartAgentRunAction::class)($user, $task, $device, AgentKind::Antigravity);
+
+    expect(fn () => app(StartAgentRunAction::class)($user, $task, $device, AgentKind::Antigravity, $confirmedBrief))
+        ->toThrow(DeviceAlreadyHasActiveRunException::class);
+
+    expect(AgentRun::query()->count())->toBe(1)
+        ->and(AgentRun::query()->whereNotNull('brief')->count())->toBe(0)
+        ->and(CompanionJob::query()->count())->toBe(1);
+});
+
+it('forbids another user from starting an AgentRun from someone else\'s RunBrief', function () {
+    $owner = User::factory()->create();
+    $otherUser = User::factory()->create();
+
+    $ownerProject = Project::factory()->for($owner, 'owner')->create();
+    $ownerTask = Task::factory()->for($ownerProject)->create();
+    $ownerConversation = AiConversation::factory()->forTask($ownerTask)->create(['user_id' => $owner->id]);
+    $ownerBrief = RunBrief::factory()->confirmed()->create([
+        'ai_conversation_id' => $ownerConversation->id,
+        'task_id' => $ownerTask->id,
+        'content' => 'Private confirmed brief.',
+    ]);
+
+    $otherProject = Project::factory()->for($otherUser, 'owner')->create();
+    $otherTask = Task::factory()->for($otherProject)->create();
+    $otherDevice = CompanionDevice::factory()->for($otherUser)->create([
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$otherProject->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+    ]);
+
+    expect(fn () => app(StartAgentRunAction::class)($otherUser, $otherTask, $otherDevice, AgentKind::Antigravity, $ownerBrief))
+        ->toThrow(AuthorizationException::class);
+
+    expect(fn () => app(StartAgentRunAction::class)($otherUser, $ownerTask, $otherDevice, AgentKind::Antigravity, $ownerBrief))
+        ->toThrow(AuthorizationException::class);
+
+    expect(AgentRun::query()->count())->toBe(0)
+        ->and(CompanionJob::query()->count())->toBe(0);
+});
+
+it('starts an OpenCode run when the device detected opencode and rejects with CompanionAgentMissingException when missing', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+
+    $deviceWithoutOpenCode = CompanionDevice::factory()->for($user)->create([
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20'],
+        ],
+    ]);
+
+    expect(fn () => app(StartAgentRunAction::class)($user, $task, $deviceWithoutOpenCode, AgentKind::OpenCode))
+        ->toThrow(CompanionAgentMissingException::class);
+
+    expect(AgentRun::query()->count())->toBe(0);
+
+    $deviceWithOpenCode = CompanionDevice::factory()->for($user)->create([
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::OpenCode->value, 'version' => '1.19.6'],
+        ],
+    ]);
+
+    $run = app(StartAgentRunAction::class)($user, $task, $deviceWithOpenCode, AgentKind::OpenCode);
+
+    expect($run)->toBeInstanceOf(AgentRun::class)
+        ->and($run->agent)->toBe(AgentKind::OpenCode)
+        ->and($run->status)->toBe(AgentRunStatus::Pending);
 });

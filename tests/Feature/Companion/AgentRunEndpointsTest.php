@@ -83,6 +83,8 @@ it('returns 404 on every companion run endpoint for another device run and 401 f
             'options' => [['optionId' => 'allow', 'name' => 'Allow', 'kind' => 'allow_once']],
         ]],
         ['GET', route('companion.runs.permissions.decisions', ['run' => $runA->id]), []],
+        ['POST', route('companion.runs.waiting', ['run' => $runA->id]), []],
+        ['GET', route('companion.runs.replies', ['run' => $runA->id]), []],
         ['POST', route('companion.runs.finish', ['run' => $runA->id]), ['status' => AgentRunStatus::Completed->value]],
     ];
 

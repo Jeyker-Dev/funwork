@@ -4,6 +4,7 @@ namespace Database\Factories;
 
 use App\Models\AiConversation;
 use App\Models\Project;
+use App\Models\Task;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -22,8 +23,17 @@ class AiConversationFactory extends Factory
         return [
             'user_id' => User::factory(),
             'project_id' => Project::factory(),
+            'task_id' => null,
             'ai_connection_id' => null,
             'title' => null,
         ];
+    }
+
+    public function forTask(Task $task): static
+    {
+        return $this->state(fn (): array => [
+            'project_id' => $task->project_id,
+            'task_id' => $task->id,
+        ]);
     }
 }

@@ -5,12 +5,14 @@ namespace App\Actions\AiConversations;
 use App\Actions\Companion\EnsureDeviceReadyForProjectAction;
 use App\Enums\AgentKind;
 use App\Exceptions\AiConversations\MissingAiConnectionException;
+use App\Exceptions\AiConversations\TaskDoesNotBelongToProjectException;
 use App\Exceptions\Companion\InvalidAgentEffortException;
 use App\Exceptions\Companion\InvalidAgentModelException;
 use App\Models\AiConnection;
 use App\Models\AiConversation;
 use App\Models\CompanionDevice;
 use App\Models\Project;
+use App\Models\Task;
 use App\Models\User;
 use Illuminate\Support\Facades\Gate;
 
@@ -27,8 +29,23 @@ class StartAiConversationAction
         ?string $agentModelId = null,
         AgentKind $agent = AgentKind::Antigravity,
         ?string $agentEffortId = null,
+        ?Task $task = null,
     ): AiConversation {
         Gate::forUser($user)->authorize('create', [AiConversation::class, $project]);
+
+        if ($task instanceof Task) {
+            if ($task->project_id !== $project->id) {
+                throw TaskDoesNotBelongToProjectException::make();
+            }
+
+            Gate::forUser($user)->authorize('view', $task);
+        }
+
+        $baseAttributes = [
+            'user_id' => $user->id,
+            'project_id' => $project->id,
+            'task_id' => $task?->id,
+        ];
 
         if ($source instanceof CompanionDevice) {
             ($this->ensureDeviceReady)($user, $source, $project, $agent);
@@ -48,8 +65,7 @@ class StartAiConversationAction
             }
 
             return AiConversation::create([
-                'user_id' => $user->id,
-                'project_id' => $project->id,
+                ...$baseAttributes,
                 'ai_connection_id' => null,
                 'companion_device_id' => $source->id,
                 'companion_agent' => $agent->storedConversationAgent(),
@@ -62,8 +78,7 @@ class StartAiConversationAction
             Gate::forUser($user)->authorize('view', $source);
 
             return AiConversation::create([
-                'user_id' => $user->id,
-                'project_id' => $project->id,
+                ...$baseAttributes,
                 'ai_connection_id' => $source->id,
                 'companion_device_id' => null,
             ]);
@@ -76,8 +91,7 @@ class StartAiConversationAction
 
         if ($connection instanceof AiConnection) {
             return AiConversation::create([
-                'user_id' => $user->id,
-                'project_id' => $project->id,
+                ...$baseAttributes,
                 'ai_connection_id' => $connection->id,
                 'companion_device_id' => null,
             ]);
@@ -92,8 +106,7 @@ class StartAiConversationAction
 
             if ($readyDevice instanceof CompanionDevice) {
                 return AiConversation::create([
-                    'user_id' => $user->id,
-                    'project_id' => $project->id,
+                    ...$baseAttributes,
                     'ai_connection_id' => null,
                     'companion_device_id' => $readyDevice->id,
                     'companion_agent' => $candidateAgent->storedConversationAgent(),

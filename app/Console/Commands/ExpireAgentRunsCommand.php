@@ -25,7 +25,7 @@ class ExpireAgentRunsCommand extends Command
         $askSummary = ($this->expireAsks)();
         $failedAsks = $askSummary['failed_offline_asks'] + $askSummary['failed_timed_out_asks'];
 
-        $this->info("Expired {$runSummary['expired_permissions']} permission(s), failed {$runSummary['failed_runs']} offline run(s), and failed {$failedAsks} ask(s).");
+        $this->info("Expired {$runSummary['expired_permissions']} permission(s), failed {$runSummary['failed_runs']} offline run(s), cancelled {$runSummary['timed_out_waiting_runs']} timed-out waiting run(s), and failed {$failedAsks} ask(s).");
 
         return self::SUCCESS;
     }

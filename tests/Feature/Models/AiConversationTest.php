@@ -6,6 +6,7 @@ use App\Models\AiConnection;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
 use App\Models\Project;
+use App\Models\Task;
 use App\Models\User;
 
 it('defines User, Project, AiConnection, and AiConversation relationships', function () {
@@ -63,4 +64,23 @@ it('deletes conversations and messages when a project is deleted, while deleting
 
     expect(AiConversation::find($conversation->id))->toBeNull()
         ->and(AiMessage::find($message->id))->toBeNull();
+});
+
+it('nullifies task_id when the linked task is deleted without deleting the conversation', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+    $task = Task::factory()->create(['project_id' => $project->id]);
+
+    $conversation = AiConversation::factory()->forTask($task)->create([
+        'user_id' => $user->id,
+    ]);
+
+    expect($conversation->task->is($task))->toBeTrue()
+        ->and($task->aiConversations)->toHaveCount(1);
+
+    $task->delete();
+
+    expect($conversation->fresh())->not->toBeNull()
+        ->and($conversation->fresh()->task_id)->toBeNull()
+        ->and($conversation->fresh()->task)->toBeNull();
 });

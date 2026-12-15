@@ -22,12 +22,15 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'status',
     'branch_name',
     'acp_session_title',
+    'plan_extras',
+    'brief',
     'stop_reason',
     'usage',
     'diff_stat',
     'diff',
     'failure_reason',
     'started_at',
+    'waiting_since',
     'finished_at',
     'cancel_requested_at',
 ])]
@@ -48,6 +51,10 @@ class AgentRun extends Model
 
     public const string OFFLINE_FAILURE_REASON = 'Companion device went offline.';
 
+    public const string WAITING_TIMEOUT_STOP_REASON = 'waiting_timeout';
+
+    public const string WAITING_TIMEOUT_FAILURE_REASON = 'Waiting for a reply timed out.';
+
     /**
      * @return array<string, string>
      */
@@ -56,9 +63,12 @@ class AgentRun extends Model
         return [
             'agent' => AgentKind::class,
             'status' => AgentRunStatus::class,
+            'plan_extras' => 'array',
+            'brief' => 'array',
             'usage' => 'array',
             'diff_stat' => 'array',
             'started_at' => 'datetime',
+            'waiting_since' => 'datetime',
             'finished_at' => 'datetime',
             'cancel_requested_at' => 'datetime',
         ];
@@ -92,6 +102,11 @@ class AgentRun extends Model
     public function permissions(): HasMany
     {
         return $this->hasMany(AgentRunPermission::class)->orderBy('id');
+    }
+
+    public function replies(): HasMany
+    {
+        return $this->hasMany(AgentRunReply::class)->orderBy('id');
     }
 
     /**
@@ -151,6 +166,12 @@ class AgentRun extends Model
 
     public function formattedPrompt(): string
     {
+        $briefContent = is_array($this->brief) ? trim((string) ($this->brief['content'] ?? '')) : '';
+
+        if ($briefContent !== '') {
+            return $briefContent;
+        }
+
         $title = trim((string) $this->task?->title);
         $description = trim((string) $this->task?->description);
 
