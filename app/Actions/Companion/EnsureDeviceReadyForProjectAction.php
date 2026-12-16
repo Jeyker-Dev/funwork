@@ -4,6 +4,7 @@ namespace App\Actions\Companion;
 
 use App\Enums\AgentKind;
 use App\Exceptions\Companion\CompanionAgentMissingException;
+use App\Exceptions\Companion\CompanionAgentSignedOutException;
 use App\Exceptions\Companion\CompanionDeviceOfflineException;
 use App\Exceptions\Companion\CompanionDeviceRevokedException;
 use App\Exceptions\Companion\ProjectNotLinkedToDeviceException;
@@ -34,8 +35,14 @@ class EnsureDeviceReadyForProjectAction
             throw ProjectNotLinkedToDeviceException::make();
         }
 
-        if (! $device->hasAskCapability($agent->toCompanionAgentCli())) {
+        $cli = $agent->toCompanionAgentCli();
+
+        if (! $device->hasAskCapability($cli)) {
             throw CompanionAgentMissingException::forAgent($agent);
+        }
+
+        if ($device->isAgentSignedOut($cli)) {
+            throw CompanionAgentSignedOutException::forAgent($agent);
         }
     }
 }

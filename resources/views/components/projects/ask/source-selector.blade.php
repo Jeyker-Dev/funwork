@@ -2,6 +2,7 @@
     'sourceSummary',
     'selectedSource',
     'readySources',
+    'signedOutSources' => collect(),
     'unavailableDevices',
     'availableConnections',
     'project',
@@ -70,12 +71,42 @@
                     </div>
                 </flux:menu.item>
             @empty
-                @if ($unavailableDevices->isEmpty())
+                @if ($signedOutSources->isEmpty() && $unavailableDevices->isEmpty())
                     <div class="px-2.5 py-2 text-xs text-ink-muted">
                         {{ __('No computers paired yet.') }}
                     </div>
                 @endif
             @endforelse
+
+            @foreach ($signedOutSources as $entry)
+                @php
+                    $sourceKey = $entry['key'];
+                    $device = $entry['device'];
+                    $agent = $entry['agent'];
+                @endphp
+                <flux:menu.item
+                    wire:key="source-signed-out-{{ str_replace(':', '-', $sourceKey) }}"
+                    disabled
+                    class="items-start! py-2! px-2.5! rounded-xl! opacity-75! cursor-not-allowed!"
+                >
+                    <div class="flex items-start gap-2.5 w-full min-w-0">
+                        <flux:icon.computer-desktop variant="mini" class="size-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-center gap-1.5 min-w-0">
+                                <span class="text-sm font-medium text-ink-muted truncate">
+                                    {{ __(':agent · :device', ['agent' => $agent->label(), 'device' => $device->name]) }}
+                                </span>
+                                <span class="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 shrink-0">
+                                    {{ __(\App\Enums\AgentAuthStatus::SignedOut->label()) }}
+                                </span>
+                            </div>
+                            <p class="text-[11px] text-amber-700 dark:text-amber-300 mt-0.5">
+                                {{ __(\App\Enums\AgentAuthStatus::SignedOut->blockedReason($agent->label())) }}
+                            </p>
+                        </div>
+                    </div>
+                </flux:menu.item>
+            @endforeach
 
             @foreach ($unavailableDevices as $device)
                 <flux:menu.item

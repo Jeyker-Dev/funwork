@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\AgentAuthStatus;
 use App\Enums\AgentKind;
 use App\Enums\AgentPermissionStatus;
 use App\Enums\AgentRunStatus;
@@ -677,3 +678,126 @@ it('formats run durations via DateHelper::formatDuration across boundary values'
     '3599 s' => [3599, '59:59'],
     '3600 s' => [3600, '1:00:00'],
 ]);
+
+it('lists Codex and OpenCode in the run picker, filters ready devices by selected agent, and starts a Codex run', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+
+    $antigravityDevice = makeReadyDevice($user, $project, ['name' => 'agy-box']);
+    $codexDevice = makeReadyDevice($user, $project, [
+        'name' => 'codex-box',
+        'agents' => [
+            ['name' => CompanionAgentCli::Codex->value, 'version' => '0.177.4'],
+        ],
+    ]);
+
+    $modal = Livewire::actingAs($user)
+        ->test('projects.tasks.run-with-agent-modal', ['project' => $project, 'task' => $task])
+        ->assertOk()
+        ->assertSeeHtml('value="'.AgentKind::Antigravity->value.'"')
+        ->assertSeeHtml('value="'.AgentKind::OpenCode->value.'"')
+        ->assertSeeHtml('value="'.AgentKind::Codex->value.'"')
+        ->assertSee(AgentKind::OpenCode->label())
+        ->assertSee(AgentKind::Codex->label())
+        ->assertSee('agy-box')
+        ->assertDontSee('codex-box');
+
+    $modal->set('agent', AgentKind::Codex->value)
+        ->assertSee('codex-box')
+        ->assertDontSee('agy-box')
+        ->assertSee('Project linked · Codex 0.177.4')
+        ->set('deviceId', $codexDevice->id)
+        ->call('startRun')
+        ->assertHasNoErrors();
+
+    $run = AgentRun::query()->where('task_id', $task->id)->firstOrFail();
+
+    expect($run->agent)->toBe(AgentKind::Codex)
+        ->and($run->companion_device_id)->toBe($codexDevice->id)
+        ->and($run->status)->toBe(AgentRunStatus::Pending);
+});
+
+it('auto-selects Codex in the run picker when only Codex is ready on a computer', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+
+    $codexDevice = makeReadyDevice($user, $project, [
+        'name' => 'codex-only-box',
+        'agents' => [
+            ['name' => CompanionAgentCli::Codex->value, 'version' => '0.177.4'],
+        ],
+    ]);
+
+    Livewire::actingAs($user)
+        ->test('projects.tasks.run-with-agent-modal', ['project' => $project, 'task' => $task])
+        ->assertOk()
+        ->assertSet('agent', AgentKind::Codex->value)
+        ->assertSet('deviceId', $codexDevice->id)
+        ->assertSee('codex-only-box')
+        ->assertSee('Project linked · Codex 0.177.4');
+});
+
+it('shows Not signed in and the blocked reason in the run modal and disables starting a run for a signed_out agent', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+
+    $device = makeReadyDevice($user, $project, [
+        'name' => 'signed-out-codex-box',
+        'agents' => [
+            ['name' => CompanionAgentCli::Codex->value, 'version' => '0.177.4', 'auth_status' => 'signed_out'],
+        ],
+    ]);
+
+    $component = Livewire::actingAs($user)
+        ->test('projects.tasks.run-with-agent-modal', ['project' => $project, 'task' => $task])
+        ->assertOk()
+        ->assertSet('agent', AgentKind::Codex->value)
+        ->assertSet('deviceId', $device->id)
+        ->assertSee('Not signed in')
+        ->assertSee(AgentAuthStatus::SignedOut->blockedReason('Codex'));
+
+    $dom = new DOMDocument;
+    @$dom->loadHTML('<?xml encoding="UTF-8">'.$component->html());
+    $xpath = new DOMXPath($dom);
+    $startButton = $xpath->query('//button[@data-test="start-agent-run-button"]')->item(0);
+
+    expect($startButton?->hasAttribute('disabled'))->toBeTrue();
+
+    $component->call('startRun')
+        ->assertHasErrors(['deviceId']);
+
+    expect(AgentRun::query()->count())->toBe(0)
+        ->and(CompanionJob::query()->count())->toBe(0);
+});
+
+it('displays Codex as the agent label on the run view', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+    $device = makeReadyDevice($user, $project, [
+        'name' => 'codex-box',
+        'agents' => [
+            ['name' => CompanionAgentCli::Codex->value, 'version' => '0.177.4'],
+        ],
+    ]);
+
+    $run = AgentRun::factory()->for($user)->for($device)->for($project)->for($task)->awaitingApproval()->create([
+        'agent' => AgentKind::Codex,
+        'branch_name' => 'keystone/run-55',
+    ]);
+
+    AgentRunPermission::factory()->for($run)->create([
+        'title' => 'php artisan test',
+        'status' => AgentPermissionStatus::Pending,
+    ]);
+
+    Livewire::actingAs($user)
+        ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $run])
+        ->assertOk()
+        ->assertSee('Codex')
+        ->assertSee('Codex wants to run a command')
+        ->assertSee('This will ask your companion to stop Codex on branch keystone/run-55.');
+});

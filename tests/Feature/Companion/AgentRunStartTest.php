@@ -10,6 +10,7 @@ use App\Enums\CompanionJobStatus;
 use App\Enums\CompanionJobType;
 use App\Enums\TaskStepStatus;
 use App\Exceptions\Companion\CompanionAgentMissingException;
+use App\Exceptions\Companion\CompanionAgentSignedOutException;
 use App\Exceptions\Companion\CompanionDeviceOfflineException;
 use App\Exceptions\Companion\CompanionDeviceRevokedException;
 use App\Exceptions\Companion\DeviceAlreadyHasActiveRunException;
@@ -419,4 +420,89 @@ it('starts an OpenCode run when the device detected opencode and rejects with Co
     expect($run)->toBeInstanceOf(AgentRun::class)
         ->and($run->agent)->toBe(AgentKind::OpenCode)
         ->and($run->status)->toBe(AgentRunStatus::Pending);
+});
+
+it('starts a Codex run when the device detected codex and rejects with CompanionAgentMissingException when missing', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+
+    $deviceWithoutCodex = CompanionDevice::factory()->for($user)->create([
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20'],
+        ],
+    ]);
+
+    expect(fn () => app(StartAgentRunAction::class)($user, $task, $deviceWithoutCodex, AgentKind::Codex))
+        ->toThrow(CompanionAgentMissingException::class);
+
+    expect(AgentRun::query()->count())->toBe(0);
+
+    $deviceWithCodex = CompanionDevice::factory()->for($user)->create([
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::Codex->value, 'version' => '0.177.4'],
+        ],
+    ]);
+
+    $run = app(StartAgentRunAction::class)($user, $task, $deviceWithCodex, AgentKind::Codex);
+
+    expect($run)->toBeInstanceOf(AgentRun::class)
+        ->and($run->agent)->toBe(AgentKind::Codex)
+        ->and($run->status)->toBe(AgentRunStatus::Pending);
+});
+
+it('refuses starting a run for a signed_out agent with CompanionAgentSignedOutException and creates no run or job', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+
+    $device = CompanionDevice::factory()->for($user)->create([
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::Codex->value, 'version' => '0.177.4', 'auth_status' => 'signed_out'],
+        ],
+    ]);
+
+    expect(fn () => app(StartAgentRunAction::class)($user, $task, $device, AgentKind::Codex))
+        ->toThrow(CompanionAgentSignedOutException::class);
+
+    expect(AgentRun::query()->count())->toBe(0)
+        ->and(CompanionJob::query()->count())->toBe(0);
+});
+
+it('allows starting a run when auth_status is omitted (unknown) for OpenCode and Antigravity', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+
+    $openCodeDevice = CompanionDevice::factory()->for($user)->create([
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::OpenCode->value, 'version' => '1.19.6'],
+        ],
+    ]);
+
+    $openCodeRun = app(StartAgentRunAction::class)($user, $task, $openCodeDevice, AgentKind::OpenCode);
+
+    expect($openCodeRun->agent)->toBe(AgentKind::OpenCode)
+        ->and($openCodeRun->status)->toBe(AgentRunStatus::Pending);
+
+    $antigravityDevice = CompanionDevice::factory()->for($user)->create([
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20'],
+        ],
+    ]);
+
+    $antigravityRun = app(StartAgentRunAction::class)($user, $task, $antigravityDevice, AgentKind::Antigravity);
+
+    expect($antigravityRun->agent)->toBe(AgentKind::Antigravity)
+        ->and($antigravityRun->status)->toBe(AgentRunStatus::Pending);
 });

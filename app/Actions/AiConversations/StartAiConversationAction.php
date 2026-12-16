@@ -98,11 +98,12 @@ class StartAiConversationAction
         }
 
         foreach (AgentKind::cases() as $candidateAgent) {
+            $cli = $candidateAgent->toCompanionAgentCli();
             $readyDevice = CompanionDevice::readyForProjectAndAgent(
                 $user,
                 $project,
-                $candidateAgent->toCompanionAgentCli(),
-            )->first(static fn (CompanionDevice $device): bool => $device->hasAskCapability($candidateAgent->toCompanionAgentCli()));
+                $cli,
+            )->first(static fn (CompanionDevice $device): bool => $device->hasAskCapability($cli) && ! $device->isAgentSignedOut($cli));
 
             if ($readyDevice instanceof CompanionDevice) {
                 return AiConversation::create([

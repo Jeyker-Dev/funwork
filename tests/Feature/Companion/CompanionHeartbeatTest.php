@@ -4,6 +4,7 @@ use App\Actions\Companion\CreateCompanionPingJobAction;
 use App\Actions\Companion\RecordCompanionHeartbeatAction;
 use App\Actions\Companion\RevokeCompanionDeviceAction;
 use App\Data\Companion\CompanionHeartbeatData;
+use App\Enums\AgentAuthStatus;
 use App\Enums\CompanionAgentCli;
 use App\Enums\CompanionJobStatus;
 use App\Models\CompanionDevice;
@@ -397,4 +398,74 @@ it('stores reported claude-code efforts and current_effort_id per agent CLI', fu
     expect($fresh->agentEfforts(CompanionAgentCli::ClaudeCode))->toBe($efforts)
         ->and($fresh->defaultAgentEffortId(CompanionAgentCli::ClaudeCode))->toBe('high')
         ->and($fresh->hasAgentEffort(CompanionAgentCli::ClaudeCode, 'max'))->toBeFalse();
+});
+
+it('accepts signed_in and signed_out auth_status on heartbeat and rejects unknown values', function () {
+    $user = User::factory()->create();
+    $plainToken = CompanionDevice::generatePlainTextToken();
+    $device = CompanionDevice::factory()
+        ->for($user)
+        ->withPlainTextToken($plainToken)
+        ->create();
+
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson(route('companion.heartbeat'), [
+            'companion_version' => '0.7.0',
+            'agents' => [
+                ['name' => CompanionAgentCli::Codex->value, 'version' => '0.177.4', 'auth_status' => 'signed_in'],
+                ['name' => CompanionAgentCli::ClaudeCode->value, 'version' => '2.1.341', 'auth_status' => 'signed_out'],
+            ],
+        ])
+        ->assertSuccessful();
+
+    $fresh = $device->fresh();
+
+    expect($fresh->agents)->toBe([
+        ['name' => CompanionAgentCli::Codex->value, 'version' => '0.177.4', 'auth_status' => 'signed_in'],
+        ['name' => CompanionAgentCli::ClaudeCode->value, 'version' => '2.1.341', 'auth_status' => 'signed_out'],
+    ])
+        ->and($fresh->agentAuthStatus(CompanionAgentCli::Codex))->toBe(AgentAuthStatus::SignedIn)
+        ->and($fresh->agentAuthStatus(CompanionAgentCli::ClaudeCode))->toBe(AgentAuthStatus::SignedOut)
+        ->and($fresh->isAgentSignedOut(CompanionAgentCli::ClaudeCode))->toBeTrue()
+        ->and($fresh->isAgentSignedOut(CompanionAgentCli::Codex))->toBeFalse();
+
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson(route('companion.heartbeat'), [
+            'companion_version' => '0.7.0',
+            'agents' => [
+                ['name' => CompanionAgentCli::Codex->value, 'version' => '0.177.4', 'auth_status' => 'expired'],
+            ],
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('agents.0.auth_status');
+});
+
+it('keeps agents without auth_status in heartbeat as unknown status', function () {
+    $user = User::factory()->create();
+    $plainToken = CompanionDevice::generatePlainTextToken();
+    $device = CompanionDevice::factory()
+        ->for($user)
+        ->withPlainTextToken($plainToken)
+        ->create();
+
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson(route('companion.heartbeat'), [
+            'companion_version' => '0.7.0',
+            'agents' => [
+                ['name' => CompanionAgentCli::OpenCode->value, 'version' => '1.19.6'],
+                ['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20', 'auth_status' => null],
+            ],
+        ])
+        ->assertSuccessful();
+
+    $fresh = $device->fresh();
+
+    expect($fresh->agents)->toBe([
+        ['name' => CompanionAgentCli::OpenCode->value, 'version' => '1.19.6'],
+        ['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20'],
+    ])
+        ->and($fresh->agentAuthStatus(CompanionAgentCli::OpenCode))->toBeNull()
+        ->and($fresh->agentAuthStatus(CompanionAgentCli::Antigravity))->toBeNull()
+        ->and($fresh->isAgentSignedOut(CompanionAgentCli::OpenCode))->toBeFalse()
+        ->and($fresh->isAgentSignedOut(CompanionAgentCli::Antigravity))->toBeFalse();
 });

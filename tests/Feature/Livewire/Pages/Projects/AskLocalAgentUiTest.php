@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\AgentAuthStatus;
 use App\Enums\AgentKind;
 use App\Enums\AiMessageRole;
 use App\Enums\AiMessageStatus;
@@ -635,4 +636,65 @@ it('displays Claude Code header label for assistant messages in a claude-code co
         ->assertSee('Claude Code · Haiku 5.5 on MacBook-Pro')
         ->assertSee('Claude Code on MacBook-Pro')
         ->assertDontSee('Antigravity on MacBook-Pro');
+});
+
+it('shows Not signed in with reason and disables Ask when an agent is signed_out', function () {
+    Queue::fake();
+
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'Codex-Laptop',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20'],
+            [
+                'name' => CompanionAgentCli::Codex->value,
+                'version' => '0.177.4',
+                'capabilities' => ['ask'],
+                'auth_status' => 'signed_out',
+            ],
+        ],
+    ]);
+
+    $codexKey = 'device:'.$device->id.':'.CompanionAgentCli::Codex->value;
+
+    $component = Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project])
+        ->assertSee('Antigravity · Codex-Laptop')
+        ->assertSee('Codex · Codex-Laptop')
+        ->assertSee('Not signed in')
+        ->assertSee(AgentAuthStatus::SignedOut->blockedReason('Codex'))
+        ->assertDontSeeHtml("selectSource('{$codexKey}')")
+        ->call('selectSource', $codexKey)
+        ->assertHasErrors(['draft'])
+        ->assertSet('selectedSource', 'device:'.$device->id);
+
+    // If an existing conversation targets a now-signed-out agent, Ask disables Send and refuses submitting.
+    $signedOutConversation = AiConversation::factory()->create([
+        'user_id' => $owner->id,
+        'project_id' => $project->id,
+        'companion_device_id' => $device->id,
+        'companion_agent' => AgentKind::Codex->value,
+    ]);
+
+    $existingComponent = Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $signedOutConversation])
+        ->assertSee('Not signed in')
+        ->assertSee(AgentAuthStatus::SignedOut->blockedReason('Codex'));
+
+    $dom = new DOMDocument;
+    @$dom->loadHTML('<?xml encoding="UTF-8">'.$existingComponent->html());
+    $xpath = new DOMXPath($dom);
+    $sendButton = $xpath->query('//button[@data-test="send-ask-message"]')->item(0);
+
+    expect($sendButton?->hasAttribute('disabled'))->toBeTrue();
+
+    $existingComponent->set('draft', 'Try sending to signed out Codex')
+        ->call('sendMessage')
+        ->assertHasErrors(['draft']);
+
+    expect(CompanionJob::query()->count())->toBe(0);
 });

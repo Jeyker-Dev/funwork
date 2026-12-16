@@ -9,6 +9,7 @@ use App\Enums\CompanionJobStatus;
 use App\Enums\CompanionJobType;
 use App\Enums\RunBriefStatus;
 use App\Exceptions\Companion\CompanionAgentMissingException;
+use App\Exceptions\Companion\CompanionAgentSignedOutException;
 use App\Exceptions\Companion\CompanionDeviceOfflineException;
 use App\Exceptions\Companion\CompanionDeviceRevokedException;
 use App\Exceptions\Companion\DeviceAlreadyHasActiveRunException;
@@ -67,8 +68,14 @@ class StartAgentRunAction
             throw ProjectNotLinkedToDeviceException::make();
         }
 
-        if (! $device->hasDetectedAgent($agent->toCompanionAgentCli())) {
+        $cli = $agent->toCompanionAgentCli();
+
+        if (! $device->hasDetectedAgent($cli)) {
             throw CompanionAgentMissingException::forAgent($agent);
+        }
+
+        if ($device->isAgentSignedOut($cli)) {
+            throw CompanionAgentSignedOutException::forAgent($agent);
         }
 
         return DB::transaction(function () use ($user, $task, $device, $agent, $runBrief): AgentRun {

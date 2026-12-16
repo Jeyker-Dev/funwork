@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\AgentAuthStatus;
 use App\Enums\CompanionAgentCli;
 use App\Enums\CompanionJobStatus;
 use App\Enums\CompanionJobType;
@@ -223,4 +224,28 @@ it('never leaks plain tokens or token hashes in rendered HTML or Livewire snapsh
         ->and($snapshotJson)
         ->not->toContain($plainToken)
         ->not->toContain($tokenHash);
+});
+
+it('shows signed_in status and Not signed in reason next to agents in the device view', function () {
+    $user = User::factory()->create();
+
+    CompanionDevice::factory()->for($user)->create([
+        'name' => 'workstation-1',
+        'last_seen_at' => now(),
+        'agents' => [
+            ['name' => CompanionAgentCli::Codex->value, 'version' => '0.177.4', 'auth_status' => 'signed_out'],
+            ['name' => CompanionAgentCli::ClaudeCode->value, 'version' => '2.1.341', 'auth_status' => 'signed_in'],
+            ['name' => CompanionAgentCli::OpenCode->value, 'version' => '1.19.6'],
+        ],
+    ]);
+
+    Livewire::actingAs($user)
+        ->test('settings.companion-devices')
+        ->assertOk()
+        ->assertSee('Codex 0.177.4')
+        ->assertSee('Not signed in')
+        ->assertSee(AgentAuthStatus::SignedOut->blockedReason('Codex'))
+        ->assertSee('Claude Code 2.1.341')
+        ->assertSee('Signed in')
+        ->assertSee('OpenCode 1.19.6');
 });

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\AgentAuthStatus;
 use App\Enums\CompanionAgentCli;
 use Database\Factories\CompanionDeviceFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -187,6 +188,22 @@ class CompanionDevice extends Model
         return $version !== '' ? $version : '';
     }
 
+    public function agentAuthStatus(CompanionAgentCli $cli): ?AgentAuthStatus
+    {
+        $agent = $this->findAgentEntry($cli);
+
+        if ($agent === null || ! is_string($agent['auth_status'] ?? null)) {
+            return null;
+        }
+
+        return AgentAuthStatus::tryFrom($agent['auth_status']);
+    }
+
+    public function isAgentSignedOut(CompanionAgentCli $cli): bool
+    {
+        return $this->agentAuthStatus($cli) === AgentAuthStatus::SignedOut;
+    }
+
     /**
      * @return array<string, mixed>|null
      */
@@ -332,6 +349,10 @@ class CompanionDevice extends Model
 
             if (array_key_exists('capabilities', $agent)) {
                 $storedAgent['capabilities'] = $agent['capabilities'];
+            }
+
+            if (array_key_exists('auth_status', $agent) && is_string($agent['auth_status'])) {
+                $storedAgent['auth_status'] = $agent['auth_status'];
             }
 
             $storedAgents[] = $storedAgent;

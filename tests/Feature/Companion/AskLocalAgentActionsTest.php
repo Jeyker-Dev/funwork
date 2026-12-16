@@ -18,6 +18,7 @@ use App\Enums\CompanionJobType;
 use App\Exceptions\AiConversations\AiReplyPendingException;
 use App\Exceptions\AiConversations\MissingAiConnectionException;
 use App\Exceptions\Companion\CompanionAgentMissingException;
+use App\Exceptions\Companion\CompanionAgentSignedOutException;
 use App\Exceptions\Companion\CompanionDeviceOfflineException;
 use App\Exceptions\Companion\CompanionDeviceRevokedException;
 use App\Exceptions\Companion\DeviceAlreadyHasActiveAskException;
@@ -555,4 +556,101 @@ it('persists the chosen Claude Code effort, sends effort_id in the job payload, 
     $job = CompanionJob::query()->where('payload->ai_message_id', $pendingReply->id)->firstOrFail();
 
     expect($job->payload)->toMatchArray(['agent' => CompanionAgentCli::ClaudeCode->value, 'effort_id' => 'medium']);
+});
+
+it('sends agent codex with model_id and no effort_id in the AskAgent job payload and requires ask capability', function () {
+    Queue::fake();
+
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+
+    $deviceWithoutAsk = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'Codex-No-Ask',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::Codex->value, 'version' => '0.177.4'],
+        ],
+    ]);
+
+    expect(fn () => app(StartAiConversationAction::class)($owner, $project, $deviceWithoutAsk, null, AgentKind::Codex))
+        ->toThrow(CompanionAgentMissingException::class);
+
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'Codex-Ask-Box',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            ['name' => CompanionAgentCli::Codex->value, 'version' => '0.177.4', 'capabilities' => ['ask']],
+        ],
+        'agent_models' => [
+            CompanionAgentCli::Codex->value => [
+                'current_model_id' => 'gpt-5-codex',
+                'models' => [
+                    ['id' => 'gpt-5-codex', 'name' => 'GPT-5 Codex'],
+                    ['id' => 'o3', 'name' => 'o3'],
+                ],
+            ],
+        ],
+    ]);
+
+    $conversation = app(StartAiConversationAction::class)($owner, $project, $device, 'o3', AgentKind::Codex);
+
+    expect($conversation->companion_agent)->toBe(CompanionAgentCli::Codex->value)
+        ->and($conversation->agent_model_id)->toBe('o3')
+        ->and($conversation->agent_effort_id)->toBeNull();
+
+    $pendingReply = app(SendAiMessageAction::class)($conversation, $owner, 'Use Codex');
+    $job = CompanionJob::query()->where('payload->ai_message_id', $pendingReply->id)->firstOrFail();
+
+    expect($job->payload)->toBe([
+        'ai_message_id' => $pendingReply->id,
+        'model_id' => 'o3',
+        'agent' => CompanionAgentCli::Codex->value,
+    ])
+        ->and($job->payload)->not->toHaveKey('effort_id');
+});
+
+it('refuses starting or queueing Ask for a signed_out agent and creates no conversation or job', function () {
+    Queue::fake();
+
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'Codex-Signed-Out',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [
+            [
+                'name' => CompanionAgentCli::Codex->value,
+                'version' => '0.177.4',
+                'capabilities' => ['ask'],
+                'auth_status' => 'signed_out',
+            ],
+        ],
+    ]);
+
+    expect(fn () => app(StartAiConversationAction::class)($owner, $project, $device, null, AgentKind::Codex))
+        ->toThrow(CompanionAgentSignedOutException::class);
+
+    // Auto-selecting a fallback device skips signed-out agents.
+    expect(fn () => app(StartAiConversationAction::class)($owner, $project))
+        ->toThrow(MissingAiConnectionException::class);
+
+    expect(AiConversation::query()->count())->toBe(0)
+        ->and(CompanionJob::query()->count())->toBe(0);
+
+    // An existing conversation also refuses sending once the agent reports signed_out.
+    $conversation = AiConversation::factory()->create([
+        'user_id' => $owner->id,
+        'project_id' => $project->id,
+        'companion_device_id' => $device->id,
+        'companion_agent' => AgentKind::Codex->value,
+    ]);
+
+    expect(fn () => app(SendAiMessageAction::class)($conversation, $owner, 'Hello?'))
+        ->toThrow(CompanionAgentSignedOutException::class);
+
+    expect(CompanionJob::query()->count())->toBe(0);
 });

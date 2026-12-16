@@ -32,6 +32,7 @@ readonly class CompanionHeartbeatData
      *     name: string,
      *     version: string,
      *     capabilities?: list<string>,
+     *     auth_status?: ?string,
      *     has_models?: bool,
      *     models?: list<array{id: string, name: string}>,
      *     has_current_model_id?: bool,

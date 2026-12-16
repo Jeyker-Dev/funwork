@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Companion\StartAgentRunAction;
+use App\Enums\AgentAuthStatus;
 use App\Enums\AgentKind;
 use App\Enums\CompanionAgentCli;
 use App\Exceptions\BusinessRuleException;
@@ -58,6 +59,13 @@ new class extends Component
         $this->taskId = $task->id;
         $this->runBriefId = $runBriefId;
         $this->conversationId = $conversationId;
+        $this->agent = $this->resolveInitialAgent()->value;
+        $this->deviceId = $this->readyDevices->first()?->id;
+    }
+
+    public function updatedAgent(): void
+    {
+        unset($this->selectedAgentKind, $this->readyDevices, $this->selectedDevice, $this->isSelectedAgentSignedOut);
         $this->deviceId = $this->readyDevices->first()?->id;
     }
 
@@ -81,16 +89,59 @@ new class extends Component
             ->findOrFail($this->taskId);
     }
 
+    #[Computed]
+    public function selectedAgentKind(): AgentKind
+    {
+        return AgentKind::tryFrom($this->agent) ?? AgentKind::Antigravity;
+    }
+
     /**
      * @return Collection<int, CompanionDevice>
      */
     #[Computed]
     public function readyDevices(): Collection
     {
+        return $this->readyDevicesFor($this->selectedAgentKind);
+    }
+
+    #[Computed]
+    public function isSelectedAgentSignedOut(): bool
+    {
+        return $this->selectedDevice instanceof CompanionDevice
+            && $this->selectedDevice->isAgentSignedOut($this->selectedAgentKind->toCompanionAgentCli());
+    }
+
+    private function resolveInitialAgent(): AgentKind
+    {
+        $firstAvailable = null;
+
+        foreach (AgentKind::cases() as $candidateAgent) {
+            $devices = $this->readyDevicesFor($candidateAgent);
+
+            if ($devices->isEmpty()) {
+                continue;
+            }
+
+            $firstAvailable ??= $candidateAgent;
+            $cli = $candidateAgent->toCompanionAgentCli();
+
+            if ($devices->contains(static fn (CompanionDevice $device): bool => ! $device->isAgentSignedOut($cli))) {
+                return $candidateAgent;
+            }
+        }
+
+        return $firstAvailable ?? AgentKind::Antigravity;
+    }
+
+    /**
+     * @return Collection<int, CompanionDevice>
+     */
+    private function readyDevicesFor(AgentKind $agent): Collection
+    {
         return CompanionDevice::readyForProjectAndAgent(
             Auth::user(),
             $this->project,
-            CompanionAgentCli::Antigravity,
+            $agent->toCompanionAgentCli(),
         );
     }
 
@@ -228,8 +279,20 @@ new class extends Component
             </div>
 
             <p class="text-sm text-ink-muted leading-relaxed">
-                {{ __('Antigravity will work on this task on your computer, in its own branch. You approve every command from here.') }}
+                {{ __(':agent will work on this task on your computer, in its own branch. You approve every command from here.', ['agent' => $this->selectedAgentKind->label()]) }}
             </p>
+
+            <flux:field>
+                <flux:label>{{ __('Agent') }}</flux:label>
+                <flux:select variant="listbox" wire:model.live="agent">
+                    @foreach (\App\Enums\AgentKind::cases() as $agentOption)
+                        <flux:select.option :value="$agentOption->value" wire:key="agent-option-{{ $agentOption->value }}">
+                            {{ $agentOption->label() }}
+                        </flux:select.option>
+                    @endforeach
+                </flux:select>
+                <flux:error name="agent" />
+            </flux:field>
 
             @if ($this->readyDevices->isEmpty())
                 <div
@@ -267,7 +330,7 @@ new class extends Component
                     </div>
 
                     <div class="flex items-center justify-between gap-2 text-xs text-ink-muted">
-                        <span>{{ __('Make sure the companion daemon is online and Antigravity CLI is installed.') }}</span>
+                        <span>{{ __('Make sure the companion daemon is online and :agent CLI is installed.', ['agent' => $this->selectedAgentKind->label()]) }}</span>
                         <a
                             href="{{ route('integrations.edit') }}"
                             wire:navigate
@@ -294,27 +357,40 @@ new class extends Component
 
                         @if ($this->selectedDevice instanceof \App\Models\CompanionDevice)
                             @php
-                                $selectedVersion = $this->selectedDevice->detectedAgentVersion(\App\Enums\CompanionAgentCli::Antigravity);
+                                $selectedCli = $this->selectedAgentKind->toCompanionAgentCli();
+                                $selectedVersion = $this->selectedDevice->detectedAgentVersion($selectedCli);
+                                $selectedAuthStatus = $this->selectedDevice->agentAuthStatus($selectedCli);
+                                $agentVersionLabel = $selectedVersion !== ''
+                                    ? __('Project linked · :agent :version', ['agent' => $this->selectedAgentKind->label(), 'version' => $selectedVersion])
+                                    : __('Project linked · :agent', ['agent' => $this->selectedAgentKind->label()]);
                             @endphp
                             <p class="text-xs text-ink-muted flex items-center gap-1.5 mt-1">
-                                <span class="size-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true"></span>
+                                <span @class([
+                                    'size-2 rounded-full shrink-0',
+                                    'bg-amber-500' => $selectedAuthStatus === AgentAuthStatus::SignedOut,
+                                    'bg-emerald-500' => $selectedAuthStatus !== AgentAuthStatus::SignedOut,
+                                ]) aria-hidden="true"></span>
                                 <span>
-                                    {{ $selectedVersion !== '' ? __('Project linked · Antigravity :version', ['version' => $selectedVersion]) : __('Project linked · Antigravity') }}
+                                    {{ $agentVersionLabel }}
+                                    @if ($selectedAuthStatus !== null)
+                                        · {{ __($selectedAuthStatus->label()) }}
+                                    @endif
                                 </span>
                             </p>
+
+                            @if ($selectedAuthStatus === AgentAuthStatus::SignedOut)
+                                <div
+                                    role="status"
+                                    data-test="agent-signed-out-reason"
+                                    class="mt-2 rounded-xl border border-amber-300/80 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/50 px-3 py-2 text-xs text-amber-800 dark:text-amber-300"
+                                >
+                                    <span class="font-semibold">{{ __($selectedAuthStatus->label()) }}:</span>
+                                    <span>{{ __($selectedAuthStatus->blockedReason($this->selectedAgentKind->label())) }}</span>
+                                </div>
+                            @endif
                         @endif
 
                         <flux:error name="deviceId" />
-                    </flux:field>
-
-                    <flux:field>
-                        <flux:label>{{ __('Agent') }}</flux:label>
-                        <flux:select variant="listbox" wire:model="agent">
-                            <flux:select.option :value="\App\Enums\AgentKind::Antigravity->value">
-                                {{ \App\Enums\AgentKind::Antigravity->label() }}
-                            </flux:select.option>
-                        </flux:select>
-                        <flux:error name="agent" />
                     </flux:field>
 
                     <div class="space-y-1.5 min-w-0">
@@ -347,7 +423,7 @@ new class extends Component
                 type="submit"
                 variant="primary"
                 icon="play"
-                :disabled="$this->readyDevices->isEmpty()"
+                :disabled="$this->readyDevices->isEmpty() || $this->isSelectedAgentSignedOut"
                 data-test="start-agent-run-button"
                 class="max-md:min-h-11"
             >

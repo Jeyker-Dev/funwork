@@ -2,6 +2,7 @@
 
 use App\Actions\Companion\CreateCompanionPingJobAction;
 use App\Actions\Companion\RevokeCompanionDeviceAction;
+use App\Enums\AgentAuthStatus;
 use App\Enums\CompanionAgentCli;
 use App\Enums\CompanionJobStatus;
 use App\Exceptions\BusinessRuleException;
@@ -351,23 +352,48 @@ new class extends Component
                         @if ($agents === [])
                             <span class="text-xs text-ink-subtle">{{ __('None detected yet') }}</span>
                         @else
-                            <div class="flex flex-wrap items-center gap-1.5">
-                                @foreach ($agents as $agent)
-                                    @php
-                                        $agentName = $this->agentLabel((string) ($agent['name'] ?? ''));
-                                        $agentVersion = trim((string) ($agent['version'] ?? ''));
-                                        $agentChipLabel = $agentVersion !== '' ? "{$agentName} {$agentVersion}" : $agentName;
-                                    @endphp
-                                    <span @class([
-                                        'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium',
-                                        'bg-surface-card border border-ghost text-ink' => $isOnline,
-                                        'bg-surface-high/70 text-ink-muted opacity-75' => ! $isOnline,
-                                    ])>
-                                        @if ($isOnline)
-                                            <span class="size-1.5 rounded-full bg-brand shrink-0" aria-hidden="true"></span>
-                                        @endif
-                                        <span>{{ $agentChipLabel }}</span>
-                                    </span>
+                            @php
+                                $signedOutAgentReasons = [];
+                            @endphp
+                            <div class="flex flex-col gap-1.5">
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    @foreach ($agents as $agent)
+                                        @php
+                                            $agentSlug = (string) ($agent['name'] ?? '');
+                                            $agentName = $this->agentLabel($agentSlug);
+                                            $agentVersion = trim((string) ($agent['version'] ?? ''));
+                                            $agentChipLabel = $agentVersion !== '' ? "{$agentName} {$agentVersion}" : $agentName;
+                                            $agentCli = CompanionAgentCli::tryFrom($agentSlug);
+                                            $authStatus = $agentCli instanceof CompanionAgentCli ? $device->agentAuthStatus($agentCli) : null;
+                                            if ($authStatus === AgentAuthStatus::SignedOut) {
+                                                $signedOutAgentReasons[] = __($authStatus->blockedReason($agentName));
+                                            }
+                                        @endphp
+                                        <span @class([
+                                            'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium',
+                                            'bg-amber-50 dark:bg-amber-950/60 border border-amber-300/80 dark:border-amber-700/70 text-amber-800 dark:text-amber-300' => $authStatus === AgentAuthStatus::SignedOut,
+                                            'bg-surface-card border border-ghost text-ink' => $isOnline && $authStatus !== AgentAuthStatus::SignedOut,
+                                            'bg-surface-high/70 text-ink-muted opacity-75' => ! $isOnline && $authStatus !== AgentAuthStatus::SignedOut,
+                                        ])>
+                                            @if ($authStatus === AgentAuthStatus::SignedOut)
+                                                <span class="size-1.5 rounded-full bg-amber-500 shrink-0" aria-hidden="true"></span>
+                                            @elseif ($authStatus === AgentAuthStatus::SignedIn && $isOnline)
+                                                <span class="size-1.5 rounded-full bg-emerald-500 shrink-0" aria-hidden="true"></span>
+                                            @elseif ($isOnline)
+                                                <span class="size-1.5 rounded-full bg-brand shrink-0" aria-hidden="true"></span>
+                                            @endif
+                                            <span>{{ $agentChipLabel }}</span>
+                                            @if ($authStatus !== null)
+                                                <span class="text-[11px] font-semibold opacity-90">· {{ __($authStatus->label()) }}</span>
+                                            @endif
+                                        </span>
+                                    @endforeach
+                                </div>
+
+                                @foreach ($signedOutAgentReasons as $reason)
+                                    <p class="text-xs text-amber-700 dark:text-amber-300">
+                                        {{ $reason }}
+                                    </p>
                                 @endforeach
                             </div>
                         @endif

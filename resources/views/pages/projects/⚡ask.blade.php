@@ -16,6 +16,7 @@ use App\Actions\Companion\EnsureDeviceReadyForProjectAction;
 use App\Actions\RunBriefs\ConfirmRunBriefAction;
 use App\Actions\RunBriefs\EditRunBriefDraftAction;
 use App\Actions\RunBriefs\RequestRunBriefDraftAction;
+use App\Enums\AgentAuthStatus;
 use App\Enums\AgentKind;
 use App\Enums\AiMessageRole;
 use App\Enums\CompanionAgentCli;
@@ -150,6 +151,39 @@ class extends Component
     #[Computed]
     public function readySources(): \Illuminate\Support\Collection
     {
+        return $this->askSources()
+            ->reject(static fn (array $entry): bool => $entry['isSignedOut'])
+            ->map(static fn (array $entry): array => [
+                'key' => $entry['key'],
+                'device' => $entry['device'],
+                'agent' => $entry['agent'],
+                'cli' => $entry['cli'],
+            ])
+            ->values();
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, array{key: string, device: CompanionDevice, agent: AgentKind, cli: CompanionAgentCli}>
+     */
+    #[Computed]
+    public function signedOutSources(): \Illuminate\Support\Collection
+    {
+        return $this->askSources()
+            ->filter(static fn (array $entry): bool => $entry['isSignedOut'])
+            ->map(static fn (array $entry): array => [
+                'key' => $entry['key'],
+                'device' => $entry['device'],
+                'agent' => $entry['agent'],
+                'cli' => $entry['cli'],
+            ])
+            ->values();
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, array{key: string, device: CompanionDevice, agent: AgentKind, cli: CompanionAgentCli, isSignedOut: bool}>
+     */
+    private function askSources(): \Illuminate\Support\Collection
+    {
         $project = $this->project;
         $entries = [];
 
@@ -170,6 +204,7 @@ class extends Component
                     'device' => $device,
                     'agent' => $agent,
                     'cli' => $cli,
+                    'isSignedOut' => $device->isAgentSignedOut($cli),
                 ];
             }
         }
@@ -198,10 +233,14 @@ class extends Component
     #[Computed]
     public function unavailableDevices(): Collection
     {
-        $readyIds = $this->readyDevices->pluck('id')->all();
+        $representedDeviceIds = $this->readyDevices
+            ->pluck('id')
+            ->merge($this->signedOutSources->pluck('device.id'))
+            ->unique()
+            ->all();
 
         return $this->allOwnDevices
-            ->reject(static fn (CompanionDevice $device): bool => in_array($device->id, $readyIds, true))
+            ->reject(static fn (CompanionDevice $device): bool => in_array($device->id, $representedDeviceIds, true))
             ->values();
     }
 
@@ -209,6 +248,23 @@ class extends Component
     public function hasAvailableSource(): bool
     {
         return $this->availableConnections->isNotEmpty() || $this->readySources->isNotEmpty();
+    }
+
+    #[Computed]
+    public function activeSourceSignedOutReason(): ?string
+    {
+        $device = $this->activeDevice;
+        $agentKind = $this->activeAgentKind;
+
+        if (! $device instanceof CompanionDevice || ! $agentKind instanceof AgentKind) {
+            return null;
+        }
+
+        if (! $device->isAgentSignedOut($agentKind->toCompanionAgentCli())) {
+            return null;
+        }
+
+        return AgentAuthStatus::SignedOut->blockedReason($agentKind->label());
     }
 
     #[Computed]
@@ -664,7 +720,13 @@ class extends Component
                 }
 
                 $this->selectedSource = $sourceKey;
-                unset($this->activeSourceSummary, $this->activeDevice, $this->activeAgentKind, $this->activeModelState);
+                unset(
+                    $this->activeSourceSummary,
+                    $this->activeDevice,
+                    $this->activeAgentKind,
+                    $this->activeModelState,
+                    $this->activeSourceSignedOutReason,
+                );
 
                 return;
             }
@@ -1291,6 +1353,7 @@ class extends Component
             $this->availableConnections,
             $this->allOwnDevices,
             $this->readySources,
+            $this->signedOutSources,
             $this->readyDevices,
             $this->unavailableDevices,
             $this->hasAvailableSource,
@@ -1298,6 +1361,7 @@ class extends Component
             $this->activeAgentKind,
             $this->activeModelState,
             $this->activeSourceSummary,
+            $this->activeSourceSignedOutReason,
             $this->isProjectOwner,
         );
     }
@@ -1359,6 +1423,13 @@ class extends Component
         $firstSource = $this->readySources->first();
         if (is_array($firstSource)) {
             $this->selectedSource = $firstSource['key'];
+
+            return;
+        }
+
+        $firstSignedOutSource = $this->signedOutSources->first();
+        if (is_array($firstSignedOutSource)) {
+            $this->selectedSource = $firstSignedOutSource['key'];
 
             return;
         }
@@ -1546,8 +1617,9 @@ class extends Component
                                         <button
                                             type="button"
                                             wire:click="askExample(@js($question))"
+                                            @disabled($this->activeSourceSignedOutReason !== null)
                                             data-test="ask-example-{{ $index }}"
-                                            class="w-full rounded-xl border border-ghost bg-surface-low/60 hover:bg-surface-low px-4 py-3 min-h-11 text-sm font-medium text-ink flex items-center justify-between gap-3 transition-colors cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                                            class="w-full rounded-xl border border-ghost bg-surface-low/60 hover:bg-surface-low px-4 py-3 min-h-11 text-sm font-medium text-ink flex items-center justify-between gap-3 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                                         >
                                             <span>{{ $question }}</span>
                                             <flux:icon.arrow-right class="size-4 text-ink-muted shrink-0" aria-hidden="true" />
@@ -1851,7 +1923,7 @@ class extends Component
             {{-- Composer / Missing Connection Footer --}}
             <footer class="px-4 sm:px-6 py-4 border-t border-ghost bg-surface-low/40 shrink-0 min-w-0">
                 <div class="max-w-3xl mx-auto w-full min-w-0">
-                    @if (! $this->hasAvailableSource && ! $this->hasPendingReply)
+                    @if (! $this->hasAvailableSource && ! $this->hasPendingReply && $this->signedOutSources->isEmpty() && $this->activeSourceSignedOutReason === null)
                         <flux:callout
                             variant="warning"
                             icon="key"
@@ -1915,6 +1987,7 @@ class extends Component
                                             'sourceSummary' => $this->activeSourceSummary,
                                             'selectedSource' => $this->selectedSource,
                                             'readySources' => $this->readySources,
+                                            'signedOutSources' => $this->signedOutSources,
                                             'unavailableDevices' => $this->unavailableDevices,
                                             'availableConnections' => $this->availableConnections,
                                             'project' => $this->project,
@@ -1949,6 +2022,7 @@ class extends Component
                                                 size="sm"
                                                 variant="primary"
                                                 icon="paper-airplane"
+                                                :disabled="$this->activeSourceSignedOutReason !== null"
                                                 data-test="send-ask-message"
                                                 class="max-md:min-h-11 shrink-0"
                                             >
@@ -1958,6 +2032,13 @@ class extends Component
                                     </div>
                                 </div>
                             </div>
+
+                            @if ($this->activeSourceSignedOutReason !== null)
+                                <p data-test="ask-signed-out-note" role="status" class="text-xs text-amber-700 dark:text-amber-300 px-1">
+                                    <span class="font-semibold">{{ __(\App\Enums\AgentAuthStatus::SignedOut->label()) }}:</span>
+                                    {{ $this->activeSourceSignedOutReason }}
+                                </p>
+                            @endif
 
                             @if ($this->staleModelNotice !== null)
                                 <p data-test="stale-model-note" role="status" class="text-xs text-ink-muted px-1">

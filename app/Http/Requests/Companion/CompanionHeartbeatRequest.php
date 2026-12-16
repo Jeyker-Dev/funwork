@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Companion;
 
 use App\Data\Companion\CompanionHeartbeatData;
+use App\Enums\AgentAuthStatus;
 use App\Support\AgentModelCatalog;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -27,6 +28,7 @@ class CompanionHeartbeatRequest extends FormRequest
             'agents.*.version' => ['required', 'string', 'max:'.CompanionHeartbeatData::MAX_AGENT_VERSION_LENGTH],
             'agents.*.capabilities' => ['sometimes', 'nullable', 'array', 'max:'.CompanionHeartbeatData::MAX_AGENT_CAPABILITIES],
             'agents.*.capabilities.*' => ['string', Rule::in(CompanionHeartbeatData::KNOWN_AGENT_CAPABILITIES)],
+            'agents.*.auth_status' => ['sometimes', 'nullable', 'string', Rule::in(AgentAuthStatus::values())],
             'agents.*.models' => ['sometimes', 'nullable', 'array'],
             'agents.*.current_model_id' => ['sometimes', 'nullable'],
             'agents.*.efforts' => ['sometimes', 'nullable', 'array'],
@@ -47,6 +49,8 @@ class CompanionHeartbeatRequest extends FormRequest
             'agents.*.name.regex' => 'Agent CLI names must be lowercase letters, digits and hyphens.',
             'agents.*.capabilities.array' => 'Agent capabilities must be a list.',
             'agents.*.capabilities.*.in' => 'Unsupported agent capability.',
+            'agents.*.auth_status.string' => 'Agent auth status must be text.',
+            'agents.*.auth_status.in' => 'Unsupported agent auth status.',
             'agents.*.name.distinct' => 'Duplicate agent CLI entries are not allowed.',
             'agents.*.version.required' => 'Each detected agent CLI must include a version.',
             'linked_project_ids.array' => 'Linked project IDs must be an array of integers.',
@@ -79,6 +83,10 @@ class CompanionHeartbeatRequest extends FormRequest
 
                 if (array_key_exists('capabilities', $agent) && is_array($agent['capabilities'])) {
                     $entry['capabilities'] = array_values(array_unique($agent['capabilities']));
+                }
+
+                if (array_key_exists('auth_status', $agent) && is_string($agent['auth_status'])) {
+                    $entry['auth_status'] = $agent['auth_status'];
                 }
 
                 if (array_key_exists('models', $agent) && is_array($agent['models'])) {
