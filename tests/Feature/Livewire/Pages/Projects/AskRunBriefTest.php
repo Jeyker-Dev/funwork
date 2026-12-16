@@ -205,7 +205,10 @@ test('confirmed brief in ask shows Start run and renders picker with brief previ
         'content' => 'Confirmed brief instructions for agent.',
         'sources' => [$citedMessage->id],
     ])
-        ->and($run->formattedPrompt())->toBe('Confirmed brief instructions for agent.')
+        ->and($run->formattedPrompt())->toStartWith('Confirmed brief instructions for agent.')
+        ->and($run->formattedPrompt())->toContain('Write Pest specs')
+        ->and($run->formattedPrompt())->toContain('```keystone-plan')
+        ->and($run->formattedPrompt())->not->toContain('Raw task description')
         ->and($run->agent)->toBe(AgentKind::Antigravity);
 });
 

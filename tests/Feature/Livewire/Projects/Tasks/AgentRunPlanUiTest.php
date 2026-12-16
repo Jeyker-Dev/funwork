@@ -74,5 +74,29 @@ it('shows an empty plan state when the task has no steps and the run has no extr
         ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $run])
         ->assertOk()
         ->assertSee('Plan')
-        ->assertSee('No steps for this task yet.');
+        ->assertSee('No steps for this task yet.')
+        ->assertDontSeeHtml('data-test="run-plan-warning"');
+});
+
+it('displays a visible warning notice in the plan card when plan_warning is present', function (): void {
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+    $device = CompanionDevice::factory()->for($user)->create([
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+    ]);
+
+    TaskStep::factory()->for($task)->create(['title' => 'Verify block parsing', 'position' => 0]);
+
+    $run = AgentRun::factory()->for($user)->for($device)->for($project)->for($task)->completed()->create([
+        'plan_warning' => 'Plan steps were not updated: no step status block was found in the final response.',
+    ]);
+
+    Livewire::actingAs($user)
+        ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $run])
+        ->assertOk()
+        ->assertSeeHtml('data-test="run-plan-warning"')
+        ->assertSee('Plan steps were not updated: no step status block was found in the final response.');
 });

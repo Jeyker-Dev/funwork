@@ -25,3 +25,10 @@ it('defines Codex agent kind with label, companion CLI mapping, model choice, an
         ->and(AgentKind::Codex->storedConversationAgent())->toBe('codex')
         ->and(AgentKind::Codex->askJobAgentValue())->toBe('codex');
 });
+
+it('reports whether each agent sends ACP plan updates natively', function (): void {
+    expect(AgentKind::Antigravity->supportsAcpPlan())->toBeFalse()
+        ->and(AgentKind::ClaudeCode->supportsAcpPlan())->toBeFalse()
+        ->and(AgentKind::OpenCode->supportsAcpPlan())->toBeTrue()
+        ->and(AgentKind::Codex->supportsAcpPlan())->toBeTrue();
+});

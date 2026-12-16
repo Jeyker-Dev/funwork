@@ -995,6 +995,14 @@ class extends Component
                     @endif
                 </div>
 
+                @if ($plan['warning'] !== null)
+                    <flux:callout variant="warning" icon="exclamation-triangle" inline data-test="run-plan-warning">
+                        <flux:callout.text>
+                            {{ $plan['warning'] }}
+                        </flux:callout.text>
+                    </flux:callout>
+                @endif
+
                 @if ($plan['steps'] === [] && $plan['extras'] === [])
                     <p class="text-sm text-ink-muted">
                         {{ __('No steps for this task yet.') }}

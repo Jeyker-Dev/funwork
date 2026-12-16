@@ -59,4 +59,12 @@ enum AgentKind: string
     {
         return $this->storedConversationAgent();
     }
+
+    public function supportsAcpPlan(): bool
+    {
+        return match ($this) {
+            self::OpenCode, self::Codex => true,
+            self::Antigravity, self::ClaudeCode => false,
+        };
+    }
 }

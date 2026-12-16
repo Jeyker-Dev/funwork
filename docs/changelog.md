@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-16
+
+- **Sincronización de pasos del plan por bloque fijo en runs sin ACP `plan` (T10, `AgentKind::supportsAcpPlan()`, `AgentRunPlanBlock`, `SyncAgentRunPlanFromOutputAction`, `pages::projects.tasks.runs.show`):**
+  - Los agentes que no emiten eventos ACP `plan` (`Antigravity` y `ClaudeCode`) reciben en el prompt del run (`AgentRun::formattedPrompt()`) los pasos actuales de la tarea y la instrucción de cerrar su respuesta con un bloque JSON ` ```keystone-plan`.
+  - Al finalizar el run (`FinishAgentRunAction` en `Completed`) o quedar en espera del usuario (`MarkAgentRunWaitingAction`), `SyncAgentRunPlanFromOutputAction` valida el bloque todo o nada: si es válido aplica coincidencias y extras mediante `ApplyAgentRunPlanAction`; si falta o tiene formato inválido no modifica pasos ni extras y guarda un motivo corto en `agent_runs.plan_warning`, visible como aviso en la tarjeta **Plan** de la vista del run.
+  - Los agentes con ACP `plan` (`OpenCode`, `Codex`) y cualquier run que ya haya recibido eventos ACP `plan` conservan sin cambios el flujo por eventos.
+
 ## 2026-11-30
 
 - Eliminado el alias temporal `POST /mcp/funwork` (`mcp.funwork`); el servidor MCP solo responde en `POST /mcp/keystone` y la ruta antigua devuelve 404.

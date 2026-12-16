@@ -112,6 +112,7 @@ class AgentRunPresenter
      *     plan: array{
      *         steps: list<array{id: int, title: string, status: TaskStepStatus, completedByRunId: ?int}>,
      *         extras: list<array{content: string, priority: ?string, status: TaskStepStatus}>,
+     *         warning: ?string,
      *     },
      *     diff: array{
      *         lines: list<array{type: string, content: string}>,
@@ -279,6 +280,7 @@ class AgentRunPresenter
      * @return array{
      *     steps: list<array{id: int, title: string, status: TaskStepStatus, completedByRunId: ?int}>,
      *     extras: list<array{content: string, priority: ?string, status: TaskStepStatus}>,
+     *     warning: ?string,
      * }
      */
     private function presentPlan(AgentRun $run): array
@@ -318,9 +320,12 @@ class AgentRunPresenter
             ];
         }
 
+        $warning = filled($run->plan_warning) ? trim((string) $run->plan_warning) : null;
+
         return [
             'steps' => $steps,
             'extras' => $extras,
+            'warning' => $warning,
         ];
     }
 

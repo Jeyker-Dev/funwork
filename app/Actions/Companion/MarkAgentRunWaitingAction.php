@@ -11,6 +11,10 @@ use Illuminate\Support\Facades\DB;
 
 class MarkAgentRunWaitingAction
 {
+    public function __construct(
+        private readonly SyncAgentRunPlanFromOutputAction $syncPlanFromOutput,
+    ) {}
+
     public function __invoke(CompanionDevice $device, int $runId): AgentRun
     {
         return DB::transaction(function () use ($device, $runId): AgentRun {
@@ -35,6 +39,8 @@ class MarkAgentRunWaitingAction
                 'started_at' => $run->started_at ?? $now,
                 'waiting_since' => $now,
             ]);
+
+            ($this->syncPlanFromOutput)($run);
 
             return $run->refresh();
         });

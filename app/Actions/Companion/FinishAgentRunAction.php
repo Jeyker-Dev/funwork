@@ -4,6 +4,7 @@ namespace App\Actions\Companion;
 
 use App\Data\Companion\FinishAgentRunData;
 use App\Enums\AgentPermissionStatus;
+use App\Enums\AgentRunStatus;
 use App\Exceptions\Companion\AgentRunAlreadyFinishedException;
 use App\Exceptions\Companion\AgentRunNotFoundException;
 use App\Models\AgentRun;
@@ -13,6 +14,10 @@ use Illuminate\Support\Facades\DB;
 
 class FinishAgentRunAction
 {
+    public function __construct(
+        private readonly SyncAgentRunPlanFromOutputAction $syncPlanFromOutput,
+    ) {}
+
     public function __invoke(CompanionDevice $device, int $runId, FinishAgentRunData $input): AgentRun
     {
         return DB::transaction(function () use ($device, $runId, $input): AgentRun {
@@ -51,6 +56,10 @@ class FinishAgentRunAction
                 'waiting_since' => null,
                 'finished_at' => $now,
             ]);
+
+            if ($input->status === AgentRunStatus::Completed) {
+                ($this->syncPlanFromOutput)($run);
+            }
 
             return $run->refresh();
         });

@@ -31,6 +31,7 @@ class AgentRunFactory extends Factory
             'branch_name' => 'keystone/run-'.fake()->unique()->numberBetween(1, 99999),
             'acp_session_title' => null,
             'plan_extras' => null,
+            'plan_warning' => null,
             'stop_reason' => null,
             'usage' => null,
             'diff_stat' => null,

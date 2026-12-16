@@ -47,6 +47,7 @@ class ApplyAgentRunPlanAction
 
             $run->update([
                 'plan_extras' => $planExtras,
+                'plan_warning' => null,
             ]);
         });
     }

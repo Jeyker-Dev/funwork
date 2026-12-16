@@ -16,7 +16,7 @@ class ShowAgentRunController extends Controller
         $device = AuthenticateCompanionDevice::deviceFrom($request);
 
         $agentRun = AgentRun::query()
-            ->with('task')
+            ->with('task.steps')
             ->whereKey($run)
             ->where('companion_device_id', $device->id)
             ->first();

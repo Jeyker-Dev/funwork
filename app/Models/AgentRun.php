@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Actions\Companion\Support\AgentRunPlanBlock;
 use App\Enums\AgentKind;
 use App\Enums\AgentRunStatus;
 use App\Support\DateHelper;
@@ -23,6 +24,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'branch_name',
     'acp_session_title',
     'plan_extras',
+    'plan_warning',
     'brief',
     'stop_reason',
     'usage',
@@ -48,6 +50,8 @@ class AgentRun extends Model
     public const int MAX_FAILURE_REASON_LENGTH = 1000;
 
     public const int MAX_SESSION_TITLE_LENGTH = 255;
+
+    public const int MAX_PLAN_WARNING_LENGTH = 255;
 
     public const string OFFLINE_FAILURE_REASON = 'Companion device went offline.';
 
@@ -166,6 +170,23 @@ class AgentRun extends Model
 
     public function formattedPrompt(): string
     {
+        $basePrompt = $this->basePrompt();
+
+        if ($this->agent->supportsAcpPlan()) {
+            return $basePrompt;
+        }
+
+        $stepTitles = $this->planStepTitles();
+
+        if ($stepTitles === []) {
+            return $basePrompt;
+        }
+
+        return app(AgentRunPlanBlock::class)->appendToPrompt($basePrompt, $stepTitles);
+    }
+
+    private function basePrompt(): string
+    {
         $briefContent = is_array($this->brief) ? trim((string) ($this->brief['content'] ?? '')) : '';
 
         if ($briefContent !== '') {
@@ -180,6 +201,27 @@ class AgentRun extends Model
         }
 
         return "{$title}\n\n{$description}";
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function planStepTitles(): array
+    {
+        if (! $this->task instanceof Task) {
+            return [];
+        }
+
+        $steps = $this->task->relationLoaded('steps')
+            ? $this->task->steps
+            : $this->task->steps()->get(['id', 'title', 'position']);
+
+        return $steps
+            ->pluck('title')
+            ->filter(static fn (mixed $title): bool => is_string($title) && trim($title) !== '')
+            ->map(static fn (string $title): string => trim($title))
+            ->values()
+            ->all();
     }
 
     /**
