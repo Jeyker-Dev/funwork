@@ -366,3 +366,34 @@ it('keeps native ACP plan updates working without requiring a text block (regres
     'codex' => [AgentKind::Codex],
     'antigravity sending ACP plan' => [AgentKind::Antigravity],
 ]);
+
+it('applies a keystone-plan block whose closing fence follows the JSON on the same line', function (): void {
+    [$user, $project, $task, $device, $plainToken] = createPlanBlockRunContext(AgentKind::Antigravity);
+
+    $stepOne = TaskStep::factory()->for($task)->create(['title' => 'Read the README', 'position' => 0]);
+    $stepTwo = TaskStep::factory()->for($task)->create(['title' => 'Add a short section', 'position' => 1]);
+
+    $run = app(StartAgentRunAction::class)($user, $task, $device, AgentKind::Antigravity);
+
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson(route('companion.runs.events.store', ['run' => $run->id]), [
+            'events' => [
+                [
+                    'sequence' => 1,
+                    'type' => 'message',
+                    'payload' => [
+                        'text' => "Updated the README.\n\n```keystone-plan\n{\n  \"steps\": [\n    {\"title\": \"Read the README\", \"status\": \"completed\"},\n    {\"title\": \"Add a short section\", \"status\": \"completed\"}\n  ]\n}```",
+                    ],
+                ],
+            ],
+        ])
+        ->assertCreated();
+
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson(route('companion.runs.waiting', ['run' => $run->id]))
+        ->assertSuccessful();
+
+    expect($stepOne->fresh()->status)->toBe(TaskStepStatus::Done)
+        ->and($stepTwo->fresh()->status)->toBe(TaskStepStatus::Done)
+        ->and($run->fresh()->plan_warning)->toBeNull();
+});

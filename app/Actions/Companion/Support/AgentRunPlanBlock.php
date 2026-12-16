@@ -72,7 +72,7 @@ class AgentRunPlanBlock
         }
 
         $tail = mb_substr($trimmed, $markerPos);
-        $pattern = '/^```'.preg_quote(self::FENCE_TAG, '/').'[ \t]*\R(.*?)\R```$/s';
+        $pattern = '/^```'.preg_quote(self::FENCE_TAG, '/').'[ \t]*\R(.*?)\s*```$/s';
 
         if (preg_match($pattern, $tail, $matches) !== 1) {
             throw AgentRunPlanBlockInvalidException::malformed();
