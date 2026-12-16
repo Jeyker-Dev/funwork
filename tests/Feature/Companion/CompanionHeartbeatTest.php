@@ -92,6 +92,7 @@ it('rejects invalid heartbeat payloads including unknown agent CLI names and dup
             ['name' => 'codex', 'version' => '1.0.0'],
             ['name' => 'gemini-cli', 'version' => '1.0.0'],
             ['name' => 'antigravity', 'version' => '1.0.0'],
+            ['name' => 'opencode', 'version' => '1.0.0'],
             ['name' => 'extra', 'version' => '1.0.0'],
         ],
     ], 'agents'],
@@ -468,4 +469,26 @@ it('keeps agents without auth_status in heartbeat as unknown status', function (
         ->and($fresh->agentAuthStatus(CompanionAgentCli::Antigravity))->toBeNull()
         ->and($fresh->isAgentSignedOut(CompanionAgentCli::OpenCode))->toBeFalse()
         ->and($fresh->isAgentSignedOut(CompanionAgentCli::Antigravity))->toBeFalse();
+});
+
+it('accepts a heartbeat that reports every agent CLI Keystone knows', function () {
+    $user = User::factory()->create();
+    $plainToken = CompanionDevice::generatePlainTextToken();
+    CompanionDevice::factory()->for($user)->withPlainTextToken($plainToken)->create();
+
+    $agents = array_map(
+        static fn (CompanionAgentCli $cli): array => ['name' => $cli->value, 'version' => '1.0.0'],
+        CompanionAgentCli::cases(),
+    );
+
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->postJson(route('companion.heartbeat'), [
+            'companion_version' => '0.2.0',
+            'agents' => $agents,
+        ])
+        ->assertSuccessful();
+});
+
+it('keeps the agent limit equal to the number of agent CLIs Keystone knows', function () {
+    expect(CompanionHeartbeatData::MAX_AGENTS_COUNT)->toBe(count(CompanionAgentCli::cases()));
 });

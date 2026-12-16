@@ -6,7 +6,7 @@ readonly class CompanionHeartbeatData
 {
     public const int MAX_VERSION_LENGTH = 40;
 
-    public const int MAX_AGENTS_COUNT = 4;
+    public const int MAX_AGENTS_COUNT = 5;
 
     public const int MAX_AGENT_VERSION_LENGTH = 60;
 
