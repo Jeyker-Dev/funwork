@@ -59,6 +59,28 @@ describe('OpenCode', function (): void {
         expect(AgentRunReply::query()->count())->toBe(0);
     });
 
+    it('rejects setting a mode on a Codex run with AgentRunModeNotAllowedException (422) and stores nothing', function (): void {
+        $owner = User::factory()->create();
+        $project = Project::factory()->for($owner, 'owner')->create();
+        $task = Task::factory()->for($project)->create();
+        $device = CompanionDevice::factory()->for($owner)->create();
+        $run = AgentRun::factory()->for($owner)->for($device)->for($project)->for($task)->waitingForUser()->create([
+            'agent' => AgentKind::Codex,
+        ]);
+
+        try {
+            app(SendAgentRunReplyAction::class)($run, $owner, 'Execute the plan.', 'build');
+            $this->fail('Expected AgentRunModeNotAllowedException to be thrown.');
+        } catch (AgentRunModeNotAllowedException $exception) {
+            expect($exception->getMessage())->toBe('This mode cannot be set for this agent run.');
+
+            $jsonRequest = Request::create('/test', 'POST', [], [], [], ['HTTP_ACCEPT' => 'application/json']);
+            expect($exception->render($jsonRequest)->getStatusCode())->toBe(422);
+        }
+
+        expect(AgentRunReply::query()->count())->toBe(0);
+    });
+
     it('rejects any mode other than build on an OpenCode run via validation or exception and stores nothing', function (): void {
         $owner = User::factory()->create();
         $project = Project::factory()->for($owner, 'owner')->create();
@@ -179,5 +201,6 @@ describe('OpenCode', function (): void {
     })->with([
         'antigravity' => [AgentKind::Antigravity],
         'claude code' => [AgentKind::ClaudeCode],
+        'codex' => [AgentKind::Codex],
     ]);
 });

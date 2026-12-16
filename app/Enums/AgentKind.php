@@ -7,6 +7,7 @@ enum AgentKind: string
     case Antigravity = 'antigravity';
     case ClaudeCode = 'claude-code';
     case OpenCode = 'opencode';
+    case Codex = 'codex';
 
     public function label(): string
     {
@@ -14,6 +15,7 @@ enum AgentKind: string
             self::Antigravity => 'Antigravity',
             self::ClaudeCode => 'Claude Code',
             self::OpenCode => 'OpenCode',
+            self::Codex => 'Codex',
         };
     }
 
@@ -23,6 +25,7 @@ enum AgentKind: string
             self::Antigravity => CompanionAgentCli::Antigravity,
             self::ClaudeCode => CompanionAgentCli::ClaudeCode,
             self::OpenCode => CompanionAgentCli::OpenCode,
+            self::Codex => CompanionAgentCli::Codex,
         };
     }
 
@@ -31,7 +34,7 @@ enum AgentKind: string
         return match ($this) {
             self::Antigravity => false,
             self::ClaudeCode => true,
-            self::OpenCode => false,
+            self::OpenCode, self::Codex => false,
         };
     }
 
@@ -40,7 +43,7 @@ enum AgentKind: string
         return match ($this) {
             self::Antigravity => true,
             self::ClaudeCode => true,
-            self::OpenCode => true,
+            self::OpenCode, self::Codex => true,
         };
     }
 
@@ -48,7 +51,7 @@ enum AgentKind: string
     {
         return match ($this) {
             self::Antigravity => null,
-            self::ClaudeCode, self::OpenCode => $this->value,
+            self::ClaudeCode, self::OpenCode, self::Codex => $this->value,
         };
     }
 

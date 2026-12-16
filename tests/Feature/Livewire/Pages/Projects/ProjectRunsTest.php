@@ -172,12 +172,16 @@ it('filters runs by the selected agent and populates agent options from project 
 
     $antigravityTask = Task::factory()->for($project)->create(['title' => 'Antigravity task']);
     $claudeTask = Task::factory()->for($project)->create(['title' => 'Claude Code task']);
+    $codexTask = Task::factory()->for($project)->create(['title' => 'Codex task']);
 
     AgentRun::factory()->for($owner)->for($device)->for($project)->for($antigravityTask)->completed()->create([
         'agent' => AgentKind::Antigravity,
     ]);
     AgentRun::factory()->for($owner)->for($device)->for($project)->for($claudeTask)->completed()->create([
         'agent' => AgentKind::ClaudeCode,
+    ]);
+    AgentRun::factory()->for($owner)->for($device)->for($project)->for($codexTask)->completed()->create([
+        'agent' => AgentKind::Codex,
     ]);
 
     $component = Livewire::actingAs($owner)
@@ -186,20 +190,30 @@ it('filters runs by the selected agent and populates agent options from project 
         ->assertSee('All agents')
         ->assertSeeHtml('value="'.AgentKind::Antigravity->value.'"')
         ->assertSeeHtml('value="'.AgentKind::ClaudeCode->value.'"')
+        ->assertSeeHtml('value="'.AgentKind::Codex->value.'"')
         ->assertSee('Antigravity task')
-        ->assertSee('Claude Code task');
+        ->assertSee('Claude Code task')
+        ->assertSee('Codex task');
 
     $component->set('agentFilter', AgentKind::ClaudeCode->value)
         ->assertSee('Claude Code task')
-        ->assertDontSee('Antigravity task');
+        ->assertDontSee('Antigravity task')
+        ->assertDontSee('Codex task');
+
+    $component->set('agentFilter', AgentKind::Codex->value)
+        ->assertSee('Codex task')
+        ->assertDontSee('Antigravity task')
+        ->assertDontSee('Claude Code task');
 
     $component->set('agentFilter', AgentKind::Antigravity->value)
         ->assertSee('Antigravity task')
-        ->assertDontSee('Claude Code task');
+        ->assertDontSee('Claude Code task')
+        ->assertDontSee('Codex task');
 
     $component->set('agentFilter', '')
         ->assertSee('Antigravity task')
-        ->assertSee('Claude Code task');
+        ->assertSee('Claude Code task')
+        ->assertSee('Codex task');
 });
 
 it('omits command and file counts when not reported instead of inventing numbers', function (): void {

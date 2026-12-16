@@ -143,3 +143,30 @@ it('formats OpenCode assistant message header labels using reported model name o
         ->and(AgentModelCatalog::formatHeaderLabel('opencode/big-pickle', 'MacBook-Pro', null, AgentKind::OpenCode))
         ->toBe('OpenCode · opencode/big-pickle on MacBook-Pro');
 });
+
+it('formats Codex assistant message header labels using reported model name or raw id fallback', function () {
+    $device = new CompanionDevice([
+        'name' => 'MacBook-Pro',
+        'agent_models' => [
+            CompanionAgentCli::Codex->value => [
+                'current_model_id' => 'gpt-5-codex',
+                'models' => [
+                    ['id' => 'gpt-5-codex', 'name' => 'GPT-5 Codex'],
+                ],
+            ],
+        ],
+    ]);
+
+    expect(AgentModelCatalog::formatHeaderLabel(null, 'MacBook-Pro', $device, AgentKind::Codex))
+        ->toBe('Codex on MacBook-Pro')
+        ->and(AgentModelCatalog::formatHeaderLabel('', 'MacBook-Pro', $device, AgentKind::Codex))
+        ->toBe('Codex on MacBook-Pro')
+        ->and(AgentModelCatalog::formatHeaderLabel('Antigravity', 'MacBook-Pro', $device, AgentKind::Codex))
+        ->toBe('Codex on MacBook-Pro')
+        ->and(AgentModelCatalog::formatHeaderLabel('gpt-5-codex', 'MacBook-Pro', $device, AgentKind::Codex))
+        ->toBe('Codex · GPT-5 Codex on MacBook-Pro')
+        ->and(AgentModelCatalog::formatHeaderLabel('o3', 'MacBook-Pro', $device, AgentKind::Codex))
+        ->toBe('Codex · o3 on MacBook-Pro')
+        ->and(AgentModelCatalog::formatHeaderLabel('gpt-5-codex', 'MacBook-Pro', null, AgentKind::Codex))
+        ->toBe('Codex · gpt-5-codex on MacBook-Pro');
+});

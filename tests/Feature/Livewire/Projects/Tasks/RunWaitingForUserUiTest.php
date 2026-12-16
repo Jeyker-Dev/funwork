@@ -168,7 +168,7 @@ describe('WaitingForUser', function (): void {
         $task = Task::factory()->for($project)->create();
         $device = CompanionDevice::factory()->for($owner)->create();
 
-        foreach ([AgentKind::Antigravity, AgentKind::ClaudeCode] as $otherAgent) {
+        foreach ([AgentKind::Antigravity, AgentKind::ClaudeCode, AgentKind::Codex] as $otherAgent) {
             $otherRun = AgentRun::factory()->for($owner)->for($device)->for($project)->for($task)->waitingForUser()->create([
                 'agent' => $otherAgent,
             ]);

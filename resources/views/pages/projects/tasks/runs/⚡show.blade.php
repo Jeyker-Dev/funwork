@@ -579,7 +579,7 @@ class extends Component
                         </p>
                         @if ($run->isActive())
                             <p class="text-sm text-ink-muted">
-                                {{ __('Updates appear automatically every 2 seconds while the companion runs Antigravity.') }}
+                                {{ __('Updates appear automatically every 2 seconds while the companion runs :agent.', ['agent' => $run->agent->label()]) }}
                             </p>
                         @endif
                     </div>
@@ -804,7 +804,7 @@ class extends Component
                                     <flux:icon.command-line class="size-4" aria-hidden="true" />
                                 </div>
                                 <h2 class="font-headline font-semibold text-base text-ink">
-                                    {{ __('Antigravity wants to run a command') }}
+                                    {{ __(':agent wants to run a command', ['agent' => $run->agent->label()]) }}
                                 </h2>
                             </div>
 
@@ -1159,7 +1159,7 @@ class extends Component
                 <div>
                     <flux:heading size="lg">{{ __('Cancel agent run?') }}</flux:heading>
                     <flux:text class="mt-2">
-                        {{ __('This will ask your companion to stop Antigravity on branch :branch.', ['branch' => $run->branch_name]) }}
+                        {{ __('This will ask your companion to stop :agent on branch :branch.', ['agent' => $run->agent->label(), 'branch' => $run->branch_name]) }}
                     </flux:text>
                 </div>
 
