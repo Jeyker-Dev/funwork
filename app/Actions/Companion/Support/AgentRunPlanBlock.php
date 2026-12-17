@@ -35,6 +35,7 @@ class AgentRunPlanBlock
             implode("\n", [
                 '## Step Status Reporting',
                 'At the very end of your final response, include a `'.self::FENCE_TAG.'` fenced JSON block reporting the status of each task step above (using the exact step title) and any extra steps you performed.',
+                'Copy each step title exactly as written above, character for character. Do not translate or rephrase step titles, even when your response is in another language.',
                 'Allowed status values: `pending`, `in_progress`, `completed`.',
                 'Do not write anything after the closing fence.',
                 '',

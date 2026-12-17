@@ -2,6 +2,7 @@
 
 use App\Actions\Companion\AppendAgentRunEventsAction;
 use App\Actions\Companion\StartAgentRunAction;
+use App\Actions\Companion\Support\AgentRunPlanBlock;
 use App\Enums\AgentKind;
 use App\Enums\AgentRunStatus;
 use App\Enums\TaskStepStatus;
@@ -396,4 +397,11 @@ it('applies a keystone-plan block whose closing fence follows the JSON on the sa
     expect($stepOne->fresh()->status)->toBe(TaskStepStatus::Done)
         ->and($stepTwo->fresh()->status)->toBe(TaskStepStatus::Done)
         ->and($run->fresh()->plan_warning)->toBeNull();
+});
+
+it('tells the agent to copy step titles exactly and not translate them into its reply language', function (): void {
+    $prompt = app(AgentRunPlanBlock::class)->appendToPrompt('Base prompt.', ['Leer el README', 'Revisar el resultado']);
+
+    expect($prompt)->toContain('Copy each step title exactly as written above')
+        ->and($prompt)->toContain('Do not translate or rephrase step titles');
 });
