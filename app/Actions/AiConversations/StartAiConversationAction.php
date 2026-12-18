@@ -45,6 +45,7 @@ class StartAiConversationAction
             'user_id' => $user->id,
             'project_id' => $project->id,
             'task_id' => $task?->id,
+            'title' => $task instanceof Task ? AiConversation::titleForTask($task) : null,
         ];
 
         if ($source instanceof CompanionDevice) {

@@ -208,11 +208,26 @@ class AiConversation extends Model
         return $default;
     }
 
+    public static function titleForTask(Task $task): string
+    {
+        $title = 'Task: '.self::collapseTitleWhitespace($task->title);
+
+        if (mb_strlen($title) <= self::TITLE_MAX_LENGTH) {
+            return $title;
+        }
+
+        return rtrim(mb_substr($title, 0, self::TITLE_MAX_LENGTH - 1)).'…';
+    }
+
     public function generateTitleFromQuestion(string $question): string
     {
-        $collapsed = preg_replace('/\s+/', ' ', trim($question));
-        $normalized = is_string($collapsed) ? $collapsed : trim($question);
+        return Str::limit(self::collapseTitleWhitespace($question), self::TITLE_MAX_LENGTH, '…');
+    }
 
-        return Str::limit($normalized, self::TITLE_MAX_LENGTH, '…');
+    private static function collapseTitleWhitespace(string $text): string
+    {
+        $collapsed = preg_replace('/\s+/', ' ', trim($text));
+
+        return is_string($collapsed) ? $collapsed : trim($text);
     }
 }
