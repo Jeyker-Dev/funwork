@@ -33,6 +33,7 @@ use App\Models\Project;
 use App\Models\RunBrief;
 use App\Models\Task;
 use App\Support\AgentModelCatalog;
+use App\Support\TaskDiscussionQuestions;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -495,7 +496,10 @@ class extends Component
         }
 
         $conversation = AiConversation::query()
-            ->with('task:id,project_id,title')
+            ->with([
+                'task:id,project_id,title,description,status',
+                'task.steps:id,task_id,title,position,status,completed_by_run_id',
+            ])
             ->where('user_id', Auth::id())
             ->where('project_id', $this->projectId)
             ->find($this->conversationId, ['id', 'user_id', 'project_id', 'task_id', 'ai_connection_id', 'companion_device_id', 'companion_agent', 'agent_model_id', 'title', 'updated_at']);
@@ -654,6 +658,10 @@ class extends Component
     #[Computed]
     public function exampleQuestions(): array
     {
+        if ($this->linkedTask instanceof Task) {
+            return TaskDiscussionQuestions::forTask($this->linkedTask);
+        }
+
         return self::EXAMPLE_QUESTIONS;
     }
 
@@ -1363,6 +1371,7 @@ class extends Component
             $this->activeSourceSummary,
             $this->activeSourceSignedOutReason,
             $this->isProjectOwner,
+            $this->exampleQuestions,
         );
     }
 
@@ -1596,28 +1605,37 @@ class extends Component
             {{-- Message Thread --}}
             <div class="flex-1 overflow-y-auto px-4 sm:px-6 py-6 min-w-0">
                 <div class="max-w-3xl mx-auto w-full flex flex-col gap-6 min-w-0">
+                    @if ($this->activeConversation !== null && $this->linkedTask !== null)
+                        <x-projects.ask.task-plan-card
+                            :task="$this->linkedTask"
+                            :project="$this->project"
+                        />
+                    @endif
+
                     @if ($this->messages->isEmpty())
-                        <div class="py-6 sm:py-10 flex flex-col items-center text-center gap-6">
-                            <div class="size-12 rounded-2xl bg-brand-tint text-accent-content flex items-center justify-center" aria-hidden="true">
-                                <flux:icon.sparkles class="size-6" />
-                            </div>
+                        @if ($this->linkedTask !== null)
+                            <div data-test="ask-task-opening" class="flex flex-col gap-3 min-w-0">
+                                <div class="flex items-start gap-3 min-w-0">
+                                    <div class="size-8 rounded-xl bg-brand-tint text-accent-content flex items-center justify-center shrink-0 mt-0.5" aria-hidden="true">
+                                        <flux:icon.sparkles class="size-4" />
+                                    </div>
 
-                            <div class="space-y-1.5 max-w-md">
-                                <h2 class="font-headline font-bold text-xl text-ink">
-                                    {{ __('What do you want to know about :project?', ['project' => $this->project->name]) }}
-                                </h2>
-                                <p class="text-sm text-ink-muted leading-relaxed">
-                                    {{ __('Ask questions grounded in your project data with inline citations to ADRs, tasks, and notebook pages.') }}
-                                </p>
-                            </div>
+                                    <div class="flex-1 min-w-0 space-y-1">
+                                        <h2 class="font-headline font-semibold text-base text-ink">
+                                            {{ __('Where do you want to start?') }}
+                                        </h2>
+                                        <p class="text-sm text-ink-muted leading-relaxed">
+                                            {{ __('Pick an open question below to start the discussion, or write your own message.') }}
+                                        </p>
+                                    </div>
+                                </div>
 
-                            @if ($this->hasAvailableSource)
-                                <div class="w-full max-w-lg flex flex-col gap-2.5 text-left">
+                                <div class="w-full flex flex-col gap-2 text-left sm:pl-11">
                                     @foreach ($this->exampleQuestions as $index => $question)
                                         <button
                                             type="button"
                                             wire:click="askExample(@js($question))"
-                                            @disabled($this->activeSourceSignedOutReason !== null)
+                                            @disabled(! $this->hasAvailableSource || $this->activeSourceSignedOutReason !== null)
                                             data-test="ask-example-{{ $index }}"
                                             class="w-full rounded-xl border border-ghost bg-surface-low/60 hover:bg-surface-low px-4 py-3 min-h-11 text-sm font-medium text-ink flex items-center justify-between gap-3 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                                         >
@@ -1626,8 +1644,40 @@ class extends Component
                                         </button>
                                     @endforeach
                                 </div>
-                            @endif
-                        </div>
+                            </div>
+                        @else
+                            <div class="py-6 sm:py-10 flex flex-col items-center text-center gap-6">
+                                <div class="size-12 rounded-2xl bg-brand-tint text-accent-content flex items-center justify-center" aria-hidden="true">
+                                    <flux:icon.sparkles class="size-6" />
+                                </div>
+
+                                <div class="space-y-1.5 max-w-md">
+                                    <h2 class="font-headline font-bold text-xl text-ink">
+                                        {{ __('What do you want to know about :project?', ['project' => $this->project->name]) }}
+                                    </h2>
+                                    <p class="text-sm text-ink-muted leading-relaxed">
+                                        {{ __('Ask questions grounded in your project data with inline citations to ADRs, tasks, and notebook pages.') }}
+                                    </p>
+                                </div>
+
+                                @if ($this->hasAvailableSource)
+                                    <div class="w-full max-w-lg flex flex-col gap-2.5 text-left">
+                                        @foreach ($this->exampleQuestions as $index => $question)
+                                            <button
+                                                type="button"
+                                                wire:click="askExample(@js($question))"
+                                                @disabled($this->activeSourceSignedOutReason !== null)
+                                                data-test="ask-example-{{ $index }}"
+                                                class="w-full rounded-xl border border-ghost bg-surface-low/60 hover:bg-surface-low px-4 py-3 min-h-11 text-sm font-medium text-ink flex items-center justify-between gap-3 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                                            >
+                                                <span>{{ $question }}</span>
+                                                <flux:icon.arrow-right class="size-4 text-ink-muted shrink-0" aria-hidden="true" />
+                                            </button>
+                                        @endforeach
+                                    </div>
+                                @endif
+                            </div>
+                        @endif
                     @else
                         @foreach ($this->messages as $message)
                             @if ($message->role === \App\Enums\AiMessageRole::User)
