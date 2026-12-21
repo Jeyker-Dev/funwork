@@ -45,6 +45,8 @@ composer config http-basic.composer.fluxui.dev "${FLUX_USERNAME}" "${FLUX_LICENS
 `docs/` es la fuente de verdad (ver `docs/README.md`) y se mantiene según la skill `project-docs`. Las features grandes abren `odd/tasks/<feature>.md`. `docs/archive/` (OpenSpec/SDD y ADRs históricos) es solo lectura.
 Los ADRs viven en el módulo Decisions de Keystone (barra lateral del proyecto → Decisions; `list_decisions` / `log_decision` vía MCP), no en archivos Markdown dentro de `docs/`; esto prevalece sobre la skill `project-docs` para este proyecto.
 
+Regla de ADR en el momento de la decisión: cuando el usuario confirme en el chat una decisión que afecte arquitectura, seguridad, datos o contratos públicos, registra el ADR con `log_decision` en el mismo turno, haya pasado o no por ODD. No esperes a que la decisión llegue a un log de tarea. Si no está claro si aplica, pregunta antes de registrar.
+
 ## Skills
 
 Las convenciones generales vienen de las skills instaladas en `.agents/skills/` (`clean-code`, `testing-strategy`, `error-handling`, `project-docs`, `laravel-conventions`), que se actualizan con `npx skills update`. No repetir sus reglas en este archivo.
