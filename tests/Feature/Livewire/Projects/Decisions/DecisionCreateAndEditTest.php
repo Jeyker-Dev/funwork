@@ -208,3 +208,49 @@ it('opens the edit flow with superseding field preselected when clicking Superse
         ->assertSet('form.supersededById', $candidate->id)
         ->assertSee('Superseded By');
 });
+
+it('renders comfortable write and safe markdown preview panes on create and edit decision forms', function () {
+    $owner = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $owner->id]);
+    $decision = Decision::factory()->proposed()->create([
+        'project_id' => $project->id,
+        'created_by' => $owner->id,
+        'context' => '',
+        'decision' => '',
+        'consequences' => '',
+    ]);
+
+    $createComponent = Livewire::actingAs($owner)
+        ->test('pages::projects.decisions.index', ['project' => $project])
+        ->assertSee('Write')
+        ->assertSee('Preview')
+        ->assertSee('Nothing to preview')
+        ->assertSeeHtml('rows="8"')
+        ->set('form.context', "## Context Heading\n\n<script>alert('xss')</script>")
+        ->set('form.decision', 'Use **Markdown** with [bad](javascript:alert(1)).')
+        ->set('form.consequences', '- Trade-off with `previewHtml()`')
+        ->assertSeeHtml('data-decision-preview="context"')
+        ->assertSeeHtml('data-decision-preview="decision"')
+        ->assertSeeHtml('data-decision-preview="consequences"')
+        ->assertSeeHtml('<h2>Context Heading</h2>')
+        ->assertSeeHtml('<strong>Markdown</strong>')
+        ->assertSeeHtml('<code>previewHtml()</code>')
+        ->assertDontSeeHtml('<script>')
+        ->assertDontSeeHtml('href="javascript:');
+
+    $editHtml = Livewire::actingAs($owner)
+        ->test('pages::projects.decisions.show', ['project' => $project, 'decision' => $decision])
+        ->assertSee('Write')
+        ->assertSee('Preview')
+        ->assertSee('Nothing to preview')
+        ->assertSeeHtml('rows="8"')
+        ->set('form.context', 'Edited **context** <span onclick="alert(1)">safe</span>')
+        ->assertSeeHtml('<strong>context</strong>')
+        ->assertDontSeeHtml('onclick="')
+        ->html();
+
+    expect($createComponent->html())->toContain('class="markdown-content')
+        ->and($editHtml)->toContain('data-decision-preview="context"')
+        ->and($editHtml)->toContain('data-decision-preview="decision"')
+        ->and($editHtml)->toContain('data-decision-preview="consequences"');
+});

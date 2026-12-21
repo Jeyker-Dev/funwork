@@ -298,7 +298,7 @@ class extends Component
         </div>
     @endif
 
-    <flux:modal name="create-decision" class="w-[calc(100vw-2rem)] md:max-w-2xl">
+    <flux:modal name="create-decision" class="w-[calc(100vw-2rem)] md:max-w-3xl" @close="$dispatch('decision-editor-reset')">
         <form wire:submit="createDecision" class="space-y-6">
             <div>
                 <flux:heading size="lg">{{ __('New decision') }}</flux:heading>
@@ -306,16 +306,17 @@ class extends Component
             </div>
 
             <x-projects.decisions.form-fields
+                :form="$form"
                 :statuses="$statuses"
                 :superseding-options="$supersedingOptions"
                 :current-status="$form->status"
             />
 
-            <div class="flex justify-end gap-3">
+            <div class="flex flex-wrap justify-end gap-3">
                 <flux:modal.close>
-                    <flux:button variant="ghost">{{ __('Cancel') }}</flux:button>
+                    <flux:button variant="ghost" class="max-md:min-h-11">{{ __('Cancel') }}</flux:button>
                 </flux:modal.close>
-                <flux:button type="submit" variant="primary">{{ __('Create decision') }}</flux:button>
+                <flux:button type="submit" variant="primary" class="max-md:min-h-11">{{ __('Create decision') }}</flux:button>
             </div>
         </form>
     </flux:modal>

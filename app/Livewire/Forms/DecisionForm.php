@@ -9,9 +9,12 @@ use App\Enums\DecisionStatus;
 use App\Models\Decision;
 use App\Models\Project;
 use App\Models\User;
+use App\Support\Markdown;
 use Flux\Flux;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\HtmlString;
 use Illuminate\Validation\Rule;
+use InvalidArgumentException;
 use Livewire\Attributes\Validate;
 use Livewire\Form;
 
@@ -114,6 +117,18 @@ class DecisionForm extends Form
         );
 
         Flux::modals()->close();
+    }
+
+    public function previewHtml(string $field): HtmlString
+    {
+        $markdown = match ($field) {
+            'context' => $this->context,
+            'decision' => $this->decision,
+            'consequences' => $this->consequences,
+            default => throw new InvalidArgumentException("Unknown decision markdown field [{$field}]."),
+        };
+
+        return Markdown::toHtml($markdown);
     }
 
     private function toDto(): DecisionData

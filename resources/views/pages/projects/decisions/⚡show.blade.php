@@ -133,23 +133,23 @@ class extends Component
             </header>
 
             <div class="order-4 lg:order-none lg:mt-8 bg-surface-card lg:bg-transparent rounded-2xl lg:rounded-none border border-ghost lg:border-0 p-6 lg:p-0 shadow-ambient lg:shadow-none space-y-8 max-w-prose min-w-0">
-                <section class="space-y-2.5">
+                <section class="space-y-2.5 min-w-0">
                     <h2 class="font-headline font-bold text-lg text-ink">{{ __('Context') }}</h2>
-                    <div class="markdown-content">
+                    <div class="markdown-content min-w-0">
                         {!! $decision->context_html !!}
                     </div>
                 </section>
 
-                <section class="space-y-2.5">
+                <section class="space-y-2.5 min-w-0">
                     <h2 class="font-headline font-bold text-lg text-ink">{{ __('Decision') }}</h2>
-                    <div class="markdown-content">
+                    <div class="markdown-content min-w-0">
                         {!! $decision->decision_html !!}
                     </div>
                 </section>
 
-                <section class="space-y-2.5">
+                <section class="space-y-2.5 min-w-0">
                     <h2 class="font-headline font-bold text-lg text-ink">{{ __('Consequences') }}</h2>
-                    <div class="markdown-content">
+                    <div class="markdown-content min-w-0">
                         {!! $decision->consequences_html !!}
                     </div>
                 </section>
@@ -252,7 +252,7 @@ class extends Component
         </aside>
     </div>
 
-    <flux:modal name="edit-decision" class="w-[calc(100vw-2rem)] md:max-w-2xl">
+    <flux:modal name="edit-decision" class="w-[calc(100vw-2rem)] md:max-w-3xl" @close="$dispatch('decision-editor-reset')">
         <form wire:submit="save" class="space-y-6">
             <div>
                 <flux:heading size="lg">{{ __('Edit') }} {{ $decision->code }}</flux:heading>
@@ -260,16 +260,17 @@ class extends Component
             </div>
 
             <x-projects.decisions.form-fields
+                :form="$form"
                 :statuses="$statuses"
                 :superseding-options="$supersedingOptions"
                 :current-status="$form->status"
             />
 
-            <div class="flex justify-end gap-3">
+            <div class="flex flex-wrap justify-end gap-3">
                 <flux:modal.close>
-                    <flux:button variant="ghost">{{ __('Cancel') }}</flux:button>
+                    <flux:button variant="ghost" class="max-md:min-h-11">{{ __('Cancel') }}</flux:button>
                 </flux:modal.close>
-                <flux:button type="submit" variant="primary">{{ __('Save Changes') }}</flux:button>
+                <flux:button type="submit" variant="primary" class="max-md:min-h-11">{{ __('Save Changes') }}</flux:button>
             </div>
         </form>
     </flux:modal>
