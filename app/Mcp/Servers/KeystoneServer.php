@@ -19,6 +19,7 @@ use App\Mcp\Tools\ListTasksTool;
 use App\Mcp\Tools\LogDecisionTool;
 use App\Mcp\Tools\ProposeDecisionChangeTool;
 use App\Mcp\Tools\ReadNotebookTool;
+use App\Mcp\Tools\UpdateDecisionTool;
 use App\Mcp\Tools\UpdateTaskDescriptionTool;
 use App\Mcp\Tools\UpdateTaskStatusTool;
 use Laravel\Mcp\Server;
@@ -57,6 +58,7 @@ class KeystoneServer extends Server
         GetDecisionTool::class,
         LogDecisionTool::class,
         ProposeDecisionChangeTool::class,
+        UpdateDecisionTool::class,
     ];
 
     /**
