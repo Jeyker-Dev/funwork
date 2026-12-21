@@ -230,7 +230,7 @@ class extends Component
                 </div>
             @endif
 
-            <div class="grid grid-cols-2 gap-3 pt-3 border-t border-ghost">
+            <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-3 pt-3 border-t border-ghost">
                 <flux:button
                     variant="outline"
                     icon="pencil-square"
