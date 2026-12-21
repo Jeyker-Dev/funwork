@@ -526,6 +526,64 @@ test('propose_decision_change returns the proposed diff without writing to the d
         ->and($fresh->superseded_by_id)->toBeNull();
 });
 
+test('propose_decision_change previews text-only edits without changing status or writing to the database', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+
+    $decision = Decision::factory()->accepted()->create([
+        'project_id' => $project->id,
+        'created_by' => $user->id,
+        'number' => 1,
+        'title' => 'Use MySQL',
+        'context' => 'Old context',
+        'decision' => 'Old decision',
+        'consequences' => 'Old consequences',
+        'decided_at' => '2026-11-16',
+    ]);
+
+    $created = app(CreateApiTokenAction::class)($user, 'ADR Text Proposer');
+
+    $response = $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
+        ->postJson(route('mcp.keystone'), [
+            'jsonrpc' => '2.0',
+            'id' => 1,
+            'method' => 'tools/call',
+            'params' => [
+                'name' => 'propose_decision_change',
+                'arguments' => [
+                    'decision_id' => $decision->id,
+                    'context' => 'Updated context',
+                    'consequences' => 'Updated consequences',
+                ],
+            ],
+        ])
+        ->assertSuccessful();
+
+    $payload = json_decode((string) $response->json('result.content.0.text'), true, 512, JSON_THROW_ON_ERROR);
+
+    expect($payload['applied'])->toBeFalse()
+        ->and($payload['changes'])->toBe([
+            'context' => ['from' => 'Old context', 'to' => 'Updated context'],
+            'consequences' => ['from' => 'Old consequences', 'to' => 'Updated consequences'],
+        ])
+        ->and($payload['proposed']['status'])->toBe('Accepted')
+        ->and($payload['proposed']['decided_at'])->toBe('2026-11-16');
+
+    expect($decision->fresh()->context)->toBe('Old context')
+        ->and($decision->fresh()->consequences)->toBe('Old consequences');
+});
+
+test('propose_decision_change returns Decision not found for an unknown decision id', function () {
+    $user = User::factory()->create();
+
+    KeystoneServer::actingAs($user)
+        ->tool(ProposeDecisionChangeTool::class, [
+            'decision_id' => 999999,
+            'title' => 'Missing ADR',
+        ])
+        ->assertHasErrors(['Decision not found.']);
+});
+
 test('propose_decision_change validates superseding rules without writing', function (string $scenario, string $expectedError) {
     $user = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $user->id]);
@@ -818,4 +876,48 @@ test('update_decision rejects unauthenticated requests', function () {
         ->assertHasErrors(['Unauthenticated.']);
 
     expect($decision->fresh()->title)->toBe('Protected ADR');
+});
+
+test('update_decision returns Decision not found for an unknown decision id', function () {
+    $user = User::factory()->create();
+
+    KeystoneServer::actingAs($user)
+        ->tool(UpdateDecisionTool::class, [
+            'decision_id' => 999999,
+            'title' => 'Missing ADR',
+            'confirmed' => true,
+        ])
+        ->assertHasErrors(['Decision not found.']);
+});
+
+test('update_decision preserves existing fields on confirmed partial text update', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+    $decision = Decision::factory()->accepted()->create([
+        'project_id' => $project->id,
+        'created_by' => $user->id,
+        'number' => 1,
+        'title' => 'Keep title',
+        'context' => 'Old context',
+        'decision' => 'Keep decision',
+        'consequences' => 'Keep consequences',
+        'decided_at' => '2026-11-16',
+    ]);
+
+    KeystoneServer::actingAs($user)
+        ->tool(UpdateDecisionTool::class, [
+            'decision_id' => $decision->id,
+            'context' => 'Clarified context',
+            'confirmed' => true,
+        ])
+        ->assertOk()
+        ->assertSee(['Keep title', 'Clarified context', 'Keep decision', '2026-11-16']);
+
+    $fresh = $decision->fresh();
+
+    expect($fresh->title)->toBe('Keep title')
+        ->and($fresh->context)->toBe('Clarified context')
+        ->and($fresh->decision)->toBe('Keep decision')
+        ->and($fresh->status)->toBe(DecisionStatus::Accepted)
+        ->and($fresh->decided_at?->format('Y-m-d'))->toBe('2026-11-16');
 });
