@@ -9,6 +9,7 @@ use App\Mcp\Tools\AddTasksTool;
 use App\Mcp\Tools\AddTaskTool;
 use App\Mcp\Tools\CreateNotebookTool;
 use App\Mcp\Tools\CreateProjectTool;
+use App\Mcp\Tools\GetDecisionTool;
 use App\Mcp\Tools\GetProjectBriefTool;
 use App\Mcp\Tools\GetTaskTool;
 use App\Mcp\Tools\ListDecisionsTool;
@@ -52,6 +53,7 @@ class KeystoneServer extends Server
         ListInboxItemsTool::class,
         ReadNotebookTool::class,
         ListDecisionsTool::class,
+        GetDecisionTool::class,
         LogDecisionTool::class,
     ];
 

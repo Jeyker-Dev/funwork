@@ -3,13 +3,14 @@
 use App\Actions\Auth\CreateApiTokenAction;
 use App\Enums\DecisionStatus;
 use App\Mcp\Servers\KeystoneServer;
+use App\Mcp\Tools\GetDecisionTool;
 use App\Mcp\Tools\ListDecisionsTool;
 use App\Mcp\Tools\LogDecisionTool;
 use App\Models\Decision;
 use App\Models\Project;
 use App\Models\User;
 
-test('KeystoneServer registers list_decisions and log_decision', function () {
+test('KeystoneServer registers list_decisions, get_decision, and log_decision', function () {
     $user = User::factory()->create();
     $created = app(CreateApiTokenAction::class)($user, 'ADR Client');
 
@@ -21,6 +22,7 @@ test('KeystoneServer registers list_decisions and log_decision', function () {
         ])
         ->assertSuccessful()
         ->assertJsonFragment(['name' => 'list_decisions'])
+        ->assertJsonFragment(['name' => 'get_decision'])
         ->assertJsonFragment(['name' => 'log_decision']);
 });
 
@@ -302,6 +304,144 @@ test('list_decisions rejects unauthenticated requests', function () {
 
     KeystoneServer::tool(ListDecisionsTool::class, [
         'project_id' => $project->id,
+    ])
+        ->assertHasErrors(['Unauthenticated.']);
+});
+
+test('get_decision returns the full ADR details including replacement for the project owner', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+
+    $replacement = Decision::factory()->accepted()->create([
+        'project_id' => $project->id,
+        'created_by' => $user->id,
+        'number' => 2,
+        'title' => 'Use Ask and Runs inside Keystone',
+        'decided_at' => '2026-12-20',
+    ]);
+
+    $decision = Decision::factory()->superseded($replacement)->create([
+        'project_id' => $project->id,
+        'created_by' => $user->id,
+        'number' => 1,
+        'title' => 'Use NotebookLM workflow',
+        'context' => "## Context\n\nManual copy-paste workflow.",
+        'decision' => 'Track work externally.',
+        'consequences' => 'Extra context switching.',
+        'decided_at' => '2026-10-31',
+    ]);
+
+    $created = app(CreateApiTokenAction::class)($user, 'ADR Detail Reader');
+
+    $response = $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
+        ->postJson(route('mcp.keystone'), [
+            'jsonrpc' => '2.0',
+            'id' => 1,
+            'method' => 'tools/call',
+            'params' => [
+                'name' => 'get_decision',
+                'arguments' => [
+                    'decision_id' => $decision->id,
+                ],
+            ],
+        ])
+        ->assertSuccessful();
+
+    $decoded = json_decode((string) $response->json('result.content.0.text'), true, 512, JSON_THROW_ON_ERROR);
+
+    expect($decoded['id'])->toBe($decision->id)
+        ->and($decoded['project_id'])->toBe($project->id)
+        ->and($decoded['code'])->toBe('ADR-001')
+        ->and($decoded['title'])->toBe('Use NotebookLM workflow')
+        ->and($decoded['status'])->toBe('Superseded')
+        ->and($decoded['context'])->toBe("## Context\n\nManual copy-paste workflow.")
+        ->and($decoded['decision'])->toBe('Track work externally.')
+        ->and($decoded['consequences'])->toBe('Extra context switching.')
+        ->and($decoded['decided_at'])->toBe('2026-10-31')
+        ->and($decoded['superseded_by_id'])->toBe($replacement->id)
+        ->and($decoded['superseded_by'])->toBe([
+            'id' => $replacement->id,
+            'project_id' => $project->id,
+            'code' => 'ADR-002',
+            'title' => 'Use Ask and Runs inside Keystone',
+            'status' => 'Accepted',
+            'decided_at' => '2026-12-20',
+        ]);
+});
+
+test('get_decision returns null replacement when the ADR is not superseded', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+
+    $decision = Decision::factory()->proposed()->create([
+        'project_id' => $project->id,
+        'created_by' => $user->id,
+        'number' => 1,
+        'title' => 'Proposed ADR',
+        'context' => 'Some context',
+        'decision' => 'Some decision',
+        'consequences' => 'Some consequences',
+    ]);
+
+    $created = app(CreateApiTokenAction::class)($user, 'ADR Reader');
+
+    $response = $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
+        ->postJson(route('mcp.keystone'), [
+            'jsonrpc' => '2.0',
+            'id' => 1,
+            'method' => 'tools/call',
+            'params' => [
+                'name' => 'get_decision',
+                'arguments' => [
+                    'decision_id' => $decision->id,
+                ],
+            ],
+        ])
+        ->assertSuccessful();
+
+    $decoded = json_decode((string) $response->json('result.content.0.text'), true, 512, JSON_THROW_ON_ERROR);
+
+    expect($decoded['superseded_by_id'])->toBeNull()
+        ->and($decoded['superseded_by'])->toBeNull()
+        ->and($decoded['decided_at'])->toBeNull();
+});
+
+test('get_decision returns Decision not found for an unknown decision id', function () {
+    $user = User::factory()->create();
+
+    KeystoneServer::actingAs($user)
+        ->tool(GetDecisionTool::class, [
+            'decision_id' => 999999,
+        ])
+        ->assertHasErrors(['Decision not found.']);
+});
+
+test('get_decision rejects accessing another user decision', function () {
+    $owner = User::factory()->create();
+    $intruder = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $owner->id]);
+    $decision = Decision::factory()->create([
+        'project_id' => $project->id,
+        'created_by' => $owner->id,
+    ]);
+
+    KeystoneServer::actingAs($intruder)
+        ->tool(GetDecisionTool::class, [
+            'decision_id' => $decision->id,
+        ])
+        ->assertHasErrors(['You are not authorized to view this decision.']);
+});
+
+test('get_decision rejects unauthenticated requests', function () {
+    $owner = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $owner->id]);
+    $decision = Decision::factory()->create([
+        'project_id' => $project->id,
+        'created_by' => $owner->id,
+    ]);
+
+    KeystoneServer::tool(GetDecisionTool::class, [
+        'decision_id' => $decision->id,
     ])
         ->assertHasErrors(['Unauthenticated.']);
 });

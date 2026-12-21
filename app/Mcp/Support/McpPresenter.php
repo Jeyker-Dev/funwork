@@ -146,11 +146,19 @@ class McpPresenter
      */
     public static function decisionDetail(Decision $decision): array
     {
+        if ($decision->superseded_by_id !== null && ! $decision->relationLoaded('supersededBy')) {
+            $decision->load('supersededBy');
+        }
+
         return [
             ...self::decisionSummary($decision),
             'context' => $decision->context,
             'decision' => $decision->decision,
             'consequences' => $decision->consequences,
+            'superseded_by_id' => $decision->superseded_by_id,
+            'superseded_by' => $decision->supersededBy instanceof Decision
+                ? self::decisionSummary($decision->supersededBy)
+                : null,
             'created_at' => $decision->created_at?->toISOString(),
             'updated_at' => $decision->updated_at?->toISOString(),
         ];
