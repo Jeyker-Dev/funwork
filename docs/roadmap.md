@@ -48,12 +48,12 @@ Avance en curso: Áreas por proyecto implementadas (gestión CRUD con modal Flux
 Avance: **completada** — API tokens personales (SHA-256) en Settings → Integrations y servidor MCP (`KeystoneServer` con `laravel/mcp` en `POST /mcp/keystone`) implementados con las 11 herramientas (`list_projects`, `list_tasks`, `get_task`, `update_task_status`, `update_task_description`, `add_task`, `add_inbox_item`, `list_inbox_items`, `read_notebook`, `list_decisions`, `log_decision`).
 
 - API tokens + servidor MCP (`laravel/mcp`): completado.
-- Herramientas MCP: `list_projects`, `list_tasks`, `get_task`, `update_task_status`, `update_task_description`, `add_task`, `add_inbox_item`, `list_inbox_items`, `read_notebook`, `list_decisions` y `log_decision`: completado.
+- Herramientas MCP: `list_projects`, `list_tasks`, `get_task`, `update_task_status`, `update_task_description`, `add_task`, `add_inbox_item`, `list_inbox_items`, `read_notebook`, `list_decisions`, `get_decision`, `log_decision`, `propose_decision_change` y `update_decision`: completado.
 - Antigravity se configura en `~/.gemini/config/mcp_config.json`. Los agentes leen y crean tareas a través del servidor MCP de Keystone y actualizan su estado al terminarlas; `docs/tasks/*.md` ha sido retirado y el backlog/sprint vive en la aplicación.
 
 ## Fase 4 — Brain, notebooks y diseño
 
-- Módulo **Brain / Decisiones**: completado — ADRs por proyecto con numeración correlativa (`ADR-001`), estados (`Proposed`, `Accepted`, `Rejected`, `Superseded`), renderizado seguro de Markdown, aislamiento por propietario y herramientas MCP `list_decisions` / `log_decision` (el futuro "NotebookLM interno" queda como siguiente paso).
+- Módulo **Brain / Decisiones**: completado — ADRs por proyecto con numeración correlativa (`ADR-001`), estados (`Proposed`, `Accepted`, `Rejected`, `Superseded`), renderizado seguro de Markdown, aislamiento por propietario y herramientas MCP `list_decisions` / `get_decision` / `log_decision` / `propose_decision_change` / `update_decision` (el futuro "NotebookLM interno" queda como siguiente paso).
 - **Ask the Brain** (Brain nivel 3, v1): completado — chat por proyecto con conversaciones guardadas, BYOK cifrado por usuario en `Settings → Integrations`, puerto `AiProvider` (`OpenAiCompatibleProvider` + `AnthropicProvider`), OpenRouter `:free` por defecto, respuestas en segundo plano y contexto vivo del proyecto vía `BuildProjectContextAction` (quedan para etapas posteriores companion local `#16`, tareas propuestas desde respuestas y streaming).
 - Editor Markdown para las páginas de los notebooks: completado — vista previa server-rendered (`Write` / `Preview`) con `App\Support\Markdown::toHtml()` manteniendo Markdown crudo en `content['body']`.
 - Módulo **Diseño**: links de Stitch y `DESIGN.md` por pantalla.

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-21
+
+- **Herramientas MCP para leer, proponer y actualizar decisiones (`KeystoneServer`, `GetDecisionTool`, `ProposeDecisionChangeTool`, `UpdateDecisionTool`, `DecisionChangeData`, `UpdateDecisionAction`, `McpPresenter`, `tests/Feature/Mcp/DecisionToolsTest.php`):**
+  - Nueva herramienta de solo lectura `get_decision` que devuelve el detalle completo de un ADR (`decisionDetail`), incorporando `superseded_by_id` y el resumen `superseded_by` en `McpPresenter::decisionDetail()`.
+  - Nueva herramienta de solo lectura `propose_decision_change` que previsualiza cambios parciales de texto, estado, fecha o reemplazo mediante `UpdateDecisionAction::preview()` (validando `DecisionPolicy::update` y las reglas de `Superseded`) sin escribir en base de datos, devolviendo `applied: false`, `requires_confirmation: true` y el diff por campo.
+  - Nueva herramienta `update_decision` que aplica cambios parciales a un ADR mediante `UpdateDecisionAction` únicamente cuando recibe `confirmed: true` (tras confirmación explícita del usuario en el chat); sin `confirmed: true` rechaza la petición sin persistir cambios, y rechaza reemplazos faltantes, propios, inexistentes o de otro proyecto con `InvalidSupersedingDecisionException`.
+- **Formulario de ADRs más cómodo con vista previa Markdown (`DecisionForm`, `components/projects/decisions/form-fields.blade.php`, `pages::projects.decisions.index`, `pages::projects.decisions.show`):**
+  - El formulario compartido para crear y editar decisiones amplía los textareas de `Context`, `Decision` y `Consequences` a 8 filas y agrega un selector segmentado `Write` / `Preview` por sección reutilizando el patrón de `pages::projects.notebooks.pages.editor` (`App\Support\Markdown::toHtml()` vía `DecisionForm::previewHtml()`, sincronización con `$wire.$commit()` al pasar a `Preview`, estado vacío `"Nothing to preview"` y ancho ampliado en modales para tablet y escritorio).
+
 ## 2026-12-16
 
 - **Sincronización de pasos del plan por bloque fijo en runs sin ACP `plan` (T10, `AgentKind::supportsAcpPlan()`, `AgentRunPlanBlock`, `SyncAgentRunPlanFromOutputAction`, `pages::projects.tasks.runs.show`):**
