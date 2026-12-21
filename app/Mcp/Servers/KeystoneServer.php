@@ -17,6 +17,7 @@ use App\Mcp\Tools\ListInboxItemsTool;
 use App\Mcp\Tools\ListProjectsTool;
 use App\Mcp\Tools\ListTasksTool;
 use App\Mcp\Tools\LogDecisionTool;
+use App\Mcp\Tools\ProposeDecisionChangeTool;
 use App\Mcp\Tools\ReadNotebookTool;
 use App\Mcp\Tools\UpdateTaskDescriptionTool;
 use App\Mcp\Tools\UpdateTaskStatusTool;
@@ -55,6 +56,7 @@ class KeystoneServer extends Server
         ListDecisionsTool::class,
         GetDecisionTool::class,
         LogDecisionTool::class,
+        ProposeDecisionChangeTool::class,
     ];
 
     /**

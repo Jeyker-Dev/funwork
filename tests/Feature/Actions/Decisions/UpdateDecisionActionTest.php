@@ -172,3 +172,43 @@ it('forbids non-owner from updating a decision', function () {
     expect($decision->fresh()->title)->toBe('Original title')
         ->and($decision->fresh()->status)->toBe(DecisionStatus::Proposed);
 });
+
+it('previews a decision change in memory without persisting to the database', function () {
+    $owner = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $owner->id]);
+    $decision = Decision::factory()->proposed()->create([
+        'project_id' => $project->id,
+        'created_by' => $owner->id,
+        'number' => 1,
+        'title' => 'Original title',
+    ]);
+    $replacement = Decision::factory()->accepted()->create([
+        'project_id' => $project->id,
+        'created_by' => $owner->id,
+        'number' => 2,
+        'title' => 'Replacement ADR',
+    ]);
+
+    $action = app(UpdateDecisionAction::class);
+
+    $proposed = $action->preview($decision, $owner, new DecisionData(
+        title: 'Proposed title',
+        status: DecisionStatus::Superseded,
+        context: 'Proposed context',
+        decision: 'Proposed decision',
+        consequences: 'Proposed consequences',
+        decidedAt: Carbon::parse('2026-12-21'),
+        supersededById: $replacement->id,
+    ));
+
+    expect($proposed->title)->toBe('Proposed title')
+        ->and($proposed->status)->toBe(DecisionStatus::Superseded)
+        ->and($proposed->superseded_by_id)->toBe($replacement->id)
+        ->and($proposed->supersededBy?->is($replacement))->toBeTrue();
+
+    $fresh = $decision->fresh();
+
+    expect($fresh->title)->toBe('Original title')
+        ->and($fresh->status)->toBe(DecisionStatus::Proposed)
+        ->and($fresh->superseded_by_id)->toBeNull();
+});

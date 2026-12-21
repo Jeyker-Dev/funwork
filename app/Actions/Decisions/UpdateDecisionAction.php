@@ -15,7 +15,7 @@ class UpdateDecisionAction
     {
         Gate::forUser($user)->authorize('update', $decision);
 
-        $supersededById = $this->resolveSupersededById($decision, $input);
+        $superseding = $this->resolveSupersededBy($decision, $input);
 
         $decision->update([
             'title' => $input->title,
@@ -24,13 +24,36 @@ class UpdateDecisionAction
             'decision' => $input->decision,
             'consequences' => $input->consequences,
             'decided_at' => $input->decidedAt,
-            'superseded_by_id' => $supersededById,
+            'superseded_by_id' => $superseding?->id,
         ]);
+
+        $decision->setRelation('supersededBy', $superseding);
 
         return $decision;
     }
 
-    private function resolveSupersededById(Decision $decision, DecisionData $input): ?int
+    public function preview(Decision $decision, User $user, DecisionData $input): Decision
+    {
+        Gate::forUser($user)->authorize('update', $decision);
+
+        $superseding = $this->resolveSupersededBy($decision, $input);
+
+        $proposed = clone $decision;
+        $proposed->fill([
+            'title' => $input->title,
+            'status' => $input->status,
+            'context' => $input->context,
+            'decision' => $input->decision,
+            'consequences' => $input->consequences,
+            'decided_at' => $input->decidedAt,
+            'superseded_by_id' => $superseding?->id,
+        ]);
+        $proposed->setRelation('supersededBy', $superseding);
+
+        return $proposed;
+    }
+
+    private function resolveSupersededBy(Decision $decision, DecisionData $input): ?Decision
     {
         if ($input->status !== DecisionStatus::Superseded) {
             return null;
@@ -50,6 +73,6 @@ class UpdateDecisionAction
             throw InvalidSupersedingDecisionException::differentProject();
         }
 
-        return $superseding->id;
+        return $superseding;
     }
 }

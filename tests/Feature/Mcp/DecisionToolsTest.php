@@ -6,11 +6,13 @@ use App\Mcp\Servers\KeystoneServer;
 use App\Mcp\Tools\GetDecisionTool;
 use App\Mcp\Tools\ListDecisionsTool;
 use App\Mcp\Tools\LogDecisionTool;
+use App\Mcp\Tools\ProposeDecisionChangeTool;
 use App\Models\Decision;
 use App\Models\Project;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 
-test('KeystoneServer registers list_decisions, get_decision, and log_decision', function () {
+test('KeystoneServer registers list_decisions, get_decision, log_decision, and propose_decision_change', function () {
     $user = User::factory()->create();
     $created = app(CreateApiTokenAction::class)($user, 'ADR Client');
 
@@ -23,7 +25,8 @@ test('KeystoneServer registers list_decisions, get_decision, and log_decision', 
         ->assertSuccessful()
         ->assertJsonFragment(['name' => 'list_decisions'])
         ->assertJsonFragment(['name' => 'get_decision'])
-        ->assertJsonFragment(['name' => 'log_decision']);
+        ->assertJsonFragment(['name' => 'log_decision'])
+        ->assertJsonFragment(['name' => 'propose_decision_change']);
 });
 
 test('log_decision creates decisions with sequential ADR numbers and returns decisionDetail', function () {
@@ -444,4 +447,162 @@ test('get_decision rejects unauthenticated requests', function () {
         'decision_id' => $decision->id,
     ])
         ->assertHasErrors(['Unauthenticated.']);
+});
+
+test('propose_decision_change returns the proposed diff without writing to the database', function () {
+    $this->freezeTime();
+
+    $user = User::factory()->create(['timezone' => 'UTC']);
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+
+    $decision = Decision::factory()->proposed()->create([
+        'project_id' => $project->id,
+        'created_by' => $user->id,
+        'number' => 1,
+        'title' => 'Original title',
+        'context' => 'Original context',
+        'decision' => 'Original decision',
+        'consequences' => 'Original consequences',
+    ]);
+
+    $replacement = Decision::factory()->accepted()->create([
+        'project_id' => $project->id,
+        'created_by' => $user->id,
+        'number' => 2,
+        'title' => 'Replacement ADR',
+        'decided_at' => '2026-12-20',
+    ]);
+
+    $created = app(CreateApiTokenAction::class)($user, 'ADR Proposer');
+    $today = now('UTC')->toDateString();
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    $response = $this->withHeader('Authorization', 'Bearer '.$created->plainTextToken)
+        ->postJson(route('mcp.keystone'), [
+            'jsonrpc' => '2.0',
+            'id' => 1,
+            'method' => 'tools/call',
+            'params' => [
+                'name' => 'propose_decision_change',
+                'arguments' => [
+                    'decision_id' => $decision->id,
+                    'title' => 'Updated title',
+                    'status' => DecisionStatus::Superseded->value,
+                    'superseded_by_id' => $replacement->id,
+                ],
+            ],
+        ])
+        ->assertSuccessful();
+
+    $queries = collect(DB::getQueryLog())
+        ->pluck('query')
+        ->filter(fn (string $query): bool => str_contains(strtolower($query), 'decisions')
+            && preg_match('/^\s*(insert|update|delete)\b/i', $query) === 1);
+    DB::disableQueryLog();
+
+    expect($queries)->toBeEmpty();
+
+    $decoded = json_decode((string) $response->json('result.content.0.text'), true, 512, JSON_THROW_ON_ERROR);
+
+    expect($decoded['applied'])->toBeFalse()
+        ->and($decoded['requires_confirmation'])->toBeTrue()
+        ->and($decoded['changes']['title'])->toBe(['from' => 'Original title', 'to' => 'Updated title'])
+        ->and($decoded['changes']['status'])->toBe(['from' => 'Proposed', 'to' => 'Superseded'])
+        ->and($decoded['changes']['decided_at'])->toBe(['from' => null, 'to' => $today])
+        ->and($decoded['changes']['superseded_by_id'])->toBe(['from' => null, 'to' => $replacement->id])
+        ->and($decoded['proposed']['superseded_by']['code'])->toBe('ADR-002')
+        ->and($decoded['current']['status'])->toBe('Proposed')
+        ->and($decoded['current']['title'])->toBe('Original title');
+
+    $fresh = $decision->fresh();
+
+    expect($fresh->title)->toBe('Original title')
+        ->and($fresh->status)->toBe(DecisionStatus::Proposed)
+        ->and($fresh->decided_at)->toBeNull()
+        ->and($fresh->superseded_by_id)->toBeNull();
+});
+
+test('propose_decision_change validates superseding rules without writing', function (string $scenario, string $expectedError) {
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+    $otherProject = Project::factory()->create(['owner_id' => $user->id]);
+
+    $decision = Decision::factory()->proposed()->create([
+        'project_id' => $project->id,
+        'created_by' => $user->id,
+        'number' => 1,
+    ]);
+    $foreignDecision = Decision::factory()->accepted()->create([
+        'project_id' => $otherProject->id,
+        'created_by' => $user->id,
+        'number' => 1,
+    ]);
+
+    $supersededById = match ($scenario) {
+        'missing' => null,
+        'self' => $decision->id,
+        'nonexistent' => 999999,
+        'foreign' => $foreignDecision->id,
+    };
+
+    $arguments = [
+        'decision_id' => $decision->id,
+        'status' => DecisionStatus::Superseded->value,
+    ];
+
+    if ($supersededById !== null) {
+        $arguments['superseded_by_id'] = $supersededById;
+    }
+
+    KeystoneServer::actingAs($user)
+        ->tool(ProposeDecisionChangeTool::class, $arguments)
+        ->assertHasErrors([$expectedError]);
+
+    expect($decision->fresh()->status)->toBe(DecisionStatus::Proposed)
+        ->and($decision->fresh()->superseded_by_id)->toBeNull();
+})->with([
+    'missing replacement' => ['missing', 'A superseding decision is required when status is Superseded.'],
+    'self replacement' => ['self', 'A decision cannot supersede itself.'],
+    'nonexistent replacement' => ['nonexistent', 'The superseding decision must belong to the same project.'],
+    'other project replacement' => ['foreign', 'The superseding decision must belong to the same project.'],
+]);
+
+test('propose_decision_change rejects another user decision', function () {
+    $owner = User::factory()->create();
+    $intruder = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $owner->id]);
+    $decision = Decision::factory()->proposed()->create([
+        'project_id' => $project->id,
+        'created_by' => $owner->id,
+        'title' => 'Protected ADR',
+    ]);
+
+    KeystoneServer::actingAs($intruder)
+        ->tool(ProposeDecisionChangeTool::class, [
+            'decision_id' => $decision->id,
+            'status' => DecisionStatus::Accepted->value,
+        ])
+        ->assertHasErrors(['You are not authorized to update this decision.']);
+
+    expect($decision->fresh()->status)->toBe(DecisionStatus::Proposed);
+});
+
+test('propose_decision_change rejects unauthenticated requests', function () {
+    $owner = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $owner->id]);
+    $decision = Decision::factory()->proposed()->create([
+        'project_id' => $project->id,
+        'created_by' => $owner->id,
+        'title' => 'Protected ADR',
+    ]);
+
+    KeystoneServer::tool(ProposeDecisionChangeTool::class, [
+        'decision_id' => $decision->id,
+        'status' => DecisionStatus::Accepted->value,
+    ])
+        ->assertHasErrors(['Unauthenticated.']);
+
+    expect($decision->fresh()->status)->toBe(DecisionStatus::Proposed);
 });
