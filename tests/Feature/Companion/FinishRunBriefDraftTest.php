@@ -104,6 +104,23 @@ it('stores only the brief text when the companion sends the agent JSON envelope'
         ->and($draft->fresh()->sources)->toBe([$message->id]);
 });
 
+it('marks the draft failed when the device fails its brief job through the generic job endpoint', function () {
+    [, $token, , , , $draft, $job] = makeRunBriefFinishContext();
+
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->postJson(route('companion.jobs.fail', ['job' => $job->id]), [
+            'reason' => 'Unsupported job type',
+            'error_code' => 'unknown_job_type',
+        ])
+        ->assertSuccessful()
+        ->assertJsonPath('job.status', CompanionJobStatus::Failed->value);
+
+    expect($job->fresh()->status)->toBe(CompanionJobStatus::Failed)
+        ->and($draft->fresh()->status)->toBe(RunBriefStatus::Failed)
+        ->and($draft->fresh()->error)->toBe('Unsupported job type')
+        ->and($draft->fresh()->isPendingGeneration())->toBeFalse();
+});
+
 it('marks the draft failed with the given reason and fails its job when the device reports a failure', function () {
     [, $token, , , , $draft, $job] = makeRunBriefFinishContext();
 
