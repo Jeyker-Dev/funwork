@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Deploys FunWork to the VPS without GitHub Actions or GHCR.
 #
-# Runs Pest and Pint locally, then over SSH:
+# Runs Pest and Pint in the local test container, then over SSH:
+#   0. Runs Pest and Pint inside the local test container as your user (uid:gid),
+#      so no root-owned files are created in storage/ or bootstrap/cache.
 #   1. Updates the git checkout on the VPS (~/funwork/src) and builds funwork:<sha>.
 #   2. Preflight: ensures MySQL is healthy before touching running containers.
 #   3. Backs up MySQL to ~/funwork/backups (retaining the 10 newest backups).
@@ -18,6 +20,7 @@
 #   FUNWORK_DEPLOY_HOST      SSH destination, e.g. "deploy@1.2.3.4" or a ~/.ssh/config alias (required)
 #   FUNWORK_DEPLOY_BRANCH    Branch to deploy (default: master)
 #   FUNWORK_REPO_URL         Repository to clone on the VPS (default: public GitHub HTTPS URL)
+#   FUNWORK_TEST_CONTAINER   Local container that runs Pest and Pint (default: funwork-laravel.test-1)
 #
 # One-time VPS setup: git and Docker installed, ~/funwork/.env present,
 # ~/funwork/auth.json with the Flux Pro credentials for composer, and
@@ -29,14 +32,21 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
 if [[ -f .deploy.env ]]; then
+    explicit_settings="$(env | grep -E '^FUNWORK_(DEPLOY_HOST|DEPLOY_BRANCH|REPO_URL|TEST_CONTAINER)=' || true)"
     # shellcheck disable=SC1091
     source .deploy.env
+    while IFS= read -r setting; do
+        if [[ -n "$setting" ]]; then
+            export "$setting"
+        fi
+    done <<< "$explicit_settings"
 fi
 
 host="${FUNWORK_DEPLOY_HOST:-}"
 branch="${FUNWORK_DEPLOY_BRANCH:-master}"
 repo_url="${FUNWORK_REPO_URL:-https://github.com/Jeyker-Dev/funwork.git}"
 skip_checks=false
+test_container="${FUNWORK_TEST_CONTAINER:-funwork-laravel.test-1}"
 
 for arg in "$@"; do
     case "$arg" in
@@ -55,11 +65,28 @@ if [[ "$(git rev-parse HEAD)" != "$(git rev-parse "origin/$branch")" ]]; then
     echo "Warning: local HEAD differs from origin/$branch. The VPS deploys origin/$branch, not your local checkout." >&2
 fi
 
+run_checks_in_container() {
+    if [[ "$(docker inspect -f '{{.State.Running}}' "$test_container" 2>/dev/null)" != "true" ]]; then
+        echo "The test container '$test_container' is not running. Start the local stack and retry, or pass --skip-checks." >&2
+        exit 1
+    fi
+
+    local root_owned
+    root_owned="$(find storage bootstrap/cache -uid 0 -print -quit 2>/dev/null)"
+    if [[ -n "$root_owned" ]]; then
+        echo "Root-owned files exist under storage/ or bootstrap/cache (for example: $root_owned)." >&2
+        echo "Fix them once with: sudo chown -R $(id -un):$(id -gn) storage bootstrap/cache" >&2
+        exit 1
+    fi
+
+    echo "==> Running Pest in $test_container"
+    docker exec -u "$(id -u):$(id -g)" -w /var/www/html "$test_container" ./vendor/bin/pest
+    echo "==> Running Pint in $test_container"
+    docker exec -u "$(id -u):$(id -g)" -w /var/www/html "$test_container" ./vendor/bin/pint --test
+}
+
 if [[ "$skip_checks" == false ]]; then
-    echo "==> Running Pest"
-    ./vendor/bin/pest
-    echo "==> Running Pint"
-    ./vendor/bin/pint --test
+    run_checks_in_container
 fi
 
 echo "==> Deploying origin/$branch to $host"
