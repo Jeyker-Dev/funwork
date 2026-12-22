@@ -3,6 +3,7 @@
 namespace App\Actions\Companion;
 
 use App\Actions\RunBriefs\CompleteRunBriefDraftAction;
+use App\Actions\RunBriefs\Support\RunBriefPromptBuilder;
 use App\Data\Companion\FinishRunBriefDraftData;
 use App\Enums\CompanionJobStatus;
 use App\Enums\CompanionJobType;
@@ -17,6 +18,7 @@ class FinishRunBriefDraftAction
 {
     public function __construct(
         private readonly CompleteRunBriefDraftAction $completeDraft,
+        private readonly RunBriefPromptBuilder $promptBuilder,
     ) {}
 
     public function __invoke(CompanionDevice $device, int $runBriefId, FinishRunBriefDraftData $input): RunBrief
@@ -62,7 +64,9 @@ class FinishRunBriefDraftAction
         }
 
         try {
-            ($this->completeDraft)($runBrief, $input->content ?? '', $input->sources ?? []);
+            $parsed = $this->promptBuilder->parseResponse($input->content ?? '');
+
+            ($this->completeDraft)($runBrief, $parsed['content'], $parsed['sources'] !== [] ? $parsed['sources'] : ($input->sources ?? []));
 
             return null;
         } catch (BusinessRuleException $exception) {
