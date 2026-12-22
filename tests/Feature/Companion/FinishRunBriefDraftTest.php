@@ -83,6 +83,27 @@ it('stores completed content and sources and leaves the draft ready for confirma
         ->and($job->fresh()->status)->toBe(CompanionJobStatus::Completed);
 });
 
+it('stores only the brief text when the companion sends the agent JSON envelope', function () {
+    [, $token, , , $message, $draft] = makeRunBriefFinishContext();
+
+    $envelope = json_encode([
+        'content' => '# Execution Brief\n\nBuild the brief from the agreed schema.',
+        'sources' => [$message->id],
+    ], JSON_THROW_ON_ERROR);
+
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->postJson(route('companion.run-briefs.finish', ['runBrief' => $draft->id]), [
+            'status' => 'completed',
+            'content' => $envelope,
+            'sources' => [],
+        ])
+        ->assertOk()
+        ->assertJsonPath('run_brief.status', RunBriefStatus::Draft->value);
+
+    expect($draft->fresh()->content)->toBe('# Execution Brief\n\nBuild the brief from the agreed schema.')
+        ->and($draft->fresh()->sources)->toBe([$message->id]);
+});
+
 it('marks the draft failed with the given reason and fails its job when the device reports a failure', function () {
     [, $token, , , , $draft, $job] = makeRunBriefFinishContext();
 
