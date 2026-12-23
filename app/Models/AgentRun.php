@@ -57,6 +57,8 @@ class AgentRun extends Model
 
     public const string WAITING_TIMEOUT_STOP_REASON = 'waiting_timeout';
 
+    public const string USER_FINISHED_STOP_REASON = 'user_finished';
+
     public const string WAITING_TIMEOUT_FAILURE_REASON = 'Waiting for a reply timed out.';
 
     /**

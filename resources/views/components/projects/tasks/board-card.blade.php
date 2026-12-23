@@ -4,6 +4,7 @@
 ])
 
 @php
+    use App\Enums\AgentRunStatus;
     use App\Enums\AreaColor;
     use App\Enums\TaskPriority;
     use App\Enums\TaskStatus;
@@ -12,7 +13,8 @@
     $isDone = $task->status === TaskStatus::Done;
     $isHigh = $task->priority === TaskPriority::High;
     $due = TaskDuePresenter::for($task, $localToday);
-    $hasMetadata = $task->area !== null || $isHigh || $due !== null;
+    $waitingRunsCount = (int) ($task->waiting_runs_count ?? 0);
+    $hasMetadata = $task->area !== null || $isHigh || $due !== null || $waitingRunsCount > 0;
 @endphp
 
 <div wire:key="task-{{ $task->id }}" wire:sort:item="{{ $task->id }}">
@@ -58,6 +60,17 @@
                                         {{ $due->compactLabel }}
                                     </span>
                                 @endif
+
+                                @if($waitingRunsCount > 0)
+                                    <span
+                                        data-test="task-waiting-runs-count"
+                                        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[10px] font-semibold tabular-nums {{ AgentRunStatus::WaitingForUser->badgeClasses() }}"
+                                        title="{{ trans_choice(':count run waiting for you|:count runs waiting for you', $waitingRunsCount, ['count' => $waitingRunsCount]) }}"
+                                    >
+                                        <span class="size-1.5 rounded-full shrink-0 {{ AgentRunStatus::WaitingForUser->dotClasses() }}" aria-hidden="true"></span>
+                                        <span>{{ $waitingRunsCount }}</span>
+                                    </span>
+                                @endif
                             </div>
                         @endif
                     </div>
@@ -90,6 +103,17 @@
                                 'text-ink-subtle' => ! $due->isOverdue && ! $due->isToday,
                             ])>
                                 {{ $due->compactLabel }}
+                            </span>
+                        @endif
+
+                        @if($waitingRunsCount > 0)
+                            <span
+                                data-test="task-waiting-runs-count"
+                                class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[10px] font-semibold tabular-nums {{ AgentRunStatus::WaitingForUser->badgeClasses() }}"
+                                title="{{ trans_choice(':count run waiting for you|:count runs waiting for you', $waitingRunsCount, ['count' => $waitingRunsCount]) }}"
+                            >
+                                <span class="size-1.5 rounded-full shrink-0 {{ AgentRunStatus::WaitingForUser->dotClasses() }}" aria-hidden="true"></span>
+                                <span>{{ $waitingRunsCount }}</span>
                             </span>
                         @endif
                     </div>

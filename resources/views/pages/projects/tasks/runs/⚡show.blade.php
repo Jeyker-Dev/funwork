@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Companion\CancelAgentRunAction;
+use App\Actions\Companion\CompleteAgentRunAction;
 use App\Actions\Companion\DecideAgentRunPermissionAction;
 use App\Actions\Companion\SendAgentRunReplyAction;
 use App\Enums\AgentKind;
@@ -177,6 +178,26 @@ class extends Component
         Flux::toast(__('Run cancellation requested.'), variant: 'success');
     }
 
+    public function finishRun(CompleteAgentRunAction $completeRun): void
+    {
+        $this->resetErrorBag('run');
+
+        $run = $this->loadAuthorizedRun('finish');
+
+        try {
+            $completeRun(Auth::user(), $run);
+        } catch (BusinessRuleException $exception) {
+            $this->addError('run', $exception->getMessage());
+            Flux::toast($exception->getMessage(), variant: 'danger');
+            $this->clearRunCaches();
+
+            return;
+        }
+
+        $this->clearRunCaches();
+        Flux::toast(__('Run finished.'), variant: 'success');
+    }
+
     public function sendReply(SendAgentRunReplyAction $sendReply): void
     {
         $this->submitReply($sendReply, $this->replyBody);
@@ -275,9 +296,10 @@ class extends Component
     $viewData = $this->viewData;
     $timeline = $viewData['timeline'];
     $resolvedCommands = $viewData['resolvedCommands'];
+    $resolvedCommandsCount = $viewData['resolvedCommandsCount'];
     $resolvedCommandsAllSucceeded = $viewData['resolvedCommandsAllSucceeded'];
     $pendingPermissions = $viewData['pendingPermissions'];
-    $activityEventCount = count($timeline) + count($resolvedCommands);
+    $activityEventCount = count($timeline) + $resolvedCommandsCount;
     $plan = $viewData['plan'];
     $diff = $viewData['diff'];
     $diffStat = is_array($run->diff_stat) ? $run->diff_stat : null;
@@ -330,6 +352,20 @@ class extends Component
 
             @if ($run->isActive())
                 <div class="shrink-0 flex items-center gap-2">
+                    @if ($run->status === AgentRunStatus::WaitingForUser)
+                        <flux:button
+                            type="button"
+                            size="sm"
+                            variant="filled"
+                            icon="check"
+                            wire:click="finishRun"
+                            data-test="finish-run-button"
+                            class="max-md:min-h-11"
+                        >
+                            {{ __('Finish run') }}
+                        </flux:button>
+                    @endif
+
                     @if ($run->isCancelRequested())
                         <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-low text-xs font-medium text-ink-muted">
                             {{ __('Cancelling…') }}
@@ -594,7 +630,7 @@ class extends Component
                             <span class="inline-flex items-center gap-2 tabular-nums">
                                 <flux:icon.command-line class="size-4 text-ink-muted shrink-0" aria-hidden="true" />
                                 <span>
-                                    {{ trans_choice(':count command|:count commands', count($resolvedCommands), ['count' => count($resolvedCommands)]).($resolvedCommandsAllSucceeded ? ' ✓' : '') }}
+                                    {{ trans_choice(':count command|:count commands', $resolvedCommandsCount, ['count' => $resolvedCommandsCount]).($resolvedCommandsAllSucceeded ? ' ✓' : '') }}
                                 </span>
                             </span>
 
@@ -615,6 +651,12 @@ class extends Component
                                             'text-ink-subtle' => ! in_array($command['statusKey'], ['completed', 'failed', 'error'], true),
                                         ])>{{ $command['statusKey'] === 'completed' ? '✓' : '✕' }}</span>
                                         <span class="text-ink break-all">{{ $command['title'] }}</span>
+                                        @if (($command['count'] ?? 1) > 1)
+                                            <span
+                                                data-test="resolved-command-repeat-count"
+                                                class="px-1.5 py-0.5 rounded-full bg-surface-high text-[10px] font-semibold text-ink-muted tabular-nums shrink-0"
+                                            >×{{ $command['count'] }}</span>
+                                        @endif
                                     </span>
                                     @if ($command['statusKey'] !== 'completed')
                                         <span class="text-[11px] shrink-0">{{ __($command['statusLabel']) }}</span>
@@ -646,7 +688,32 @@ class extends Component
                                 @endif
                             </div>
 
-                            <p class="text-sm text-ink leading-relaxed whitespace-pre-wrap break-words">{{ $entry['text'] }}</p>
+                            @if ($entry['isLong'] ?? false)
+                                <div x-data="{ expanded: false }" class="space-y-2">
+                                    <div class="relative">
+                                        <p
+                                            class="text-sm text-ink leading-relaxed whitespace-pre-wrap break-words"
+                                            x-bind:class="expanded ? '' : 'max-h-60 overflow-hidden'"
+                                        >{{ $entry['text'] }}</p>
+                                        <div
+                                            x-show="!expanded"
+                                            aria-hidden="true"
+                                            class="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-surface-card to-transparent"
+                                        ></div>
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        data-test="toggle-long-message"
+                                        x-on:click="expanded = !expanded"
+                                        x-bind:aria-expanded="expanded ? 'true' : 'false'"
+                                        class="text-xs font-semibold text-accent-content hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                                        x-text="expanded ? @js(__('Show less')) : @js(__('Show more'))"
+                                    >{{ __('Show more') }}</button>
+                                </div>
+                            @else
+                                <p class="text-sm text-ink leading-relaxed whitespace-pre-wrap break-words">{{ $entry['text'] }}</p>
+                            @endif
                         </article>
                     @elseif ($entry['type'] === 'thought')
                         <details

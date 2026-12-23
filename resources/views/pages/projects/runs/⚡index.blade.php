@@ -27,6 +27,7 @@ class extends Component
         AgentRunStatus::Completed->value,
         AgentRunStatus::Failed->value,
         AgentRunStatus::Cancelled->value,
+        AgentRunStatus::ClosedForInactivity->value,
     ];
 
     /**
@@ -40,6 +41,7 @@ class extends Component
         AgentRunStatus::Completed,
         AgentRunStatus::Failed,
         AgentRunStatus::Cancelled,
+        AgentRunStatus::ClosedForInactivity,
     ];
 
     #[Locked]
