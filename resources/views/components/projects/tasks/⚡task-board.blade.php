@@ -398,7 +398,7 @@ new class extends Component {
 
     @if($view === 'board')
         {{-- Mobile status switcher (< lg) --}}
-        <div class="lg:hidden grid grid-cols-3 gap-1.5 bg-surface-low p-1 rounded-xl" role="tablist" aria-label="Task status columns">
+        <div class="lg:hidden grid grid-cols-4 gap-1.5 bg-surface-low p-1 rounded-xl" role="tablist" aria-label="Task status columns">
             @foreach(TaskStatus::cases() as $status)
                 @php
                     $isMobileActive = $activeMobileStatus === $status->value;
@@ -426,7 +426,7 @@ new class extends Component {
         <section
             wire:key="board-columns-{{ $boardRevision }}"
             aria-label="Tasks board"
-            class="grid grid-cols-1 lg:grid-cols-3 gap-5 flex-1 lg:flex-none min-h-0 lg:h-[calc(100vh-12.5rem)] lg:min-h-[26rem]"
+            class="grid grid-cols-1 lg:grid-cols-4 gap-5 flex-1 lg:flex-none min-h-0 lg:h-[calc(100vh-12.5rem)] lg:min-h-[26rem]"
         >
             @foreach(TaskStatus::cases() as $status)
                 @php

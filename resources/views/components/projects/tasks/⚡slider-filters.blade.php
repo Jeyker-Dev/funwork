@@ -53,6 +53,7 @@ new class extends Component
             'counts' => [
                 'all' => (clone $baseQuery)->count(),
                 TaskStatus::Todo->value => (clone $baseQuery)->where('status', TaskStatus::Todo->value)->count(),
+                TaskStatus::Planning->value => (clone $baseQuery)->where('status', TaskStatus::Planning->value)->count(),
                 TaskStatus::Doing->value => (clone $baseQuery)->where('status', TaskStatus::Doing->value)->count(),
                 TaskStatus::Done->value => (clone $baseQuery)->where('status', TaskStatus::Done->value)->count(),
             ],
@@ -100,6 +101,26 @@ new class extends Component
                 'absolute left-0 -bottom-1 w-full h-0.5 bg-brand transition-transform duration-200 origin-left',
                 'scale-x-100' => $activeFilter === TaskStatus::Todo->value,
                 'scale-x-0 group-hover:scale-x-100' => $activeFilter !== TaskStatus::Todo->value,
+            ])></span>
+        </button>
+
+        <button
+            type="button"
+            @class([
+                'text-sm font-bold uppercase transition-colors duration-200 cursor-pointer group relative hover:text-accent-content max-md:min-h-11',
+                'text-accent-content' => $activeFilter === TaskStatus::Planning->value,
+                'text-ink-muted' => $activeFilter !== TaskStatus::Planning->value,
+            ])
+            wire:click="setFilter('{{ TaskStatus::Planning->value }}')"
+        >
+            <span class="inline-flex items-center gap-2">
+                <span>{{ TaskStatus::Planning->value }}</span>
+                <livewire:projects.tasks.filter-count :count="$counts[TaskStatus::Planning->value]" :active="$activeFilter === TaskStatus::Planning->value" :key="'count-doing-'.$counts[TaskStatus::Planning->value].'-'.($activeFilter === TaskStatus::Planning->value ? '1' : '0')" />
+            </span>
+            <span @class([
+                'absolute left-0 -bottom-1 w-full h-0.5 bg-brand transition-transform duration-200 origin-left',
+                'scale-x-100' => $activeFilter === TaskStatus::Planning->value,
+                'scale-x-0 group-hover:scale-x-100' => $activeFilter !== TaskStatus::Planning->value,
             ])></span>
         </button>
 
