@@ -14,7 +14,8 @@
 # docs/ reaches the FunWork "Docs" notebook through the repository connection
 # webhook on each push, not through this script.
 #
-# Usage: scripts/deploy.sh [--skip-checks]
+# Usage: scripts/deploy.sh [--skip-checks | --checks-only]
+#   --checks-only  run Pest and Pint, then exit without deploying
 #
 # Settings (environment variables, or a gitignored .deploy.env at the repo root):
 #   FUNWORK_DEPLOY_HOST      SSH destination, e.g. "deploy@1.2.3.4" or a ~/.ssh/config alias (required)
@@ -46,11 +47,13 @@ host="${FUNWORK_DEPLOY_HOST:-}"
 branch="${FUNWORK_DEPLOY_BRANCH:-master}"
 repo_url="${FUNWORK_REPO_URL:-https://github.com/Jeyker-Dev/funwork.git}"
 skip_checks=false
+checks_only=false
 test_container="${FUNWORK_TEST_CONTAINER:-funwork-laravel.test-1}"
 
 for arg in "$@"; do
     case "$arg" in
         --skip-checks) skip_checks=true ;;
+        --checks-only) checks_only=true ;;
         *) echo "Unknown option: $arg" >&2; exit 2 ;;
     esac
 done
@@ -87,6 +90,11 @@ run_checks_in_container() {
 
 if [[ "$skip_checks" == false ]]; then
     run_checks_in_container
+fi
+
+if [[ "$checks_only" == true ]]; then
+    echo "==> Checks passed. Nothing deployed (--checks-only)."
+    exit 0
 fi
 
 echo "==> Deploying origin/$branch to $host"
