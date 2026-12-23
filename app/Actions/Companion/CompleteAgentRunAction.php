@@ -16,6 +16,7 @@ class CompleteAgentRunAction
 {
     public function __construct(
         private readonly SyncAgentRunPlanFromOutputAction $syncPlanFromOutput,
+        private readonly SyncTaskStatusForFinishedRunAction $syncTaskStatusForFinishedRun,
     ) {}
 
     public function __invoke(User $user, AgentRun $run): AgentRun
@@ -56,7 +57,10 @@ class CompleteAgentRunAction
 
             ($this->syncPlanFromOutput)($lockedRun);
 
-            return $lockedRun->refresh();
+            $lockedRun = $lockedRun->refresh();
+            ($this->syncTaskStatusForFinishedRun)($lockedRun);
+
+            return $lockedRun;
         });
     }
 }

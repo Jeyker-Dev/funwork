@@ -4,6 +4,7 @@ namespace App\Actions\AiConversations;
 
 use App\Actions\Companion\EnsureDeviceReadyForProjectAction;
 use App\Enums\AgentKind;
+use App\Enums\TaskStatus;
 use App\Exceptions\AiConversations\MissingAiConnectionException;
 use App\Exceptions\AiConversations\TaskDoesNotBelongToProjectException;
 use App\Exceptions\Companion\InvalidAgentEffortException;
@@ -14,6 +15,7 @@ use App\Models\CompanionDevice;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 class StartAiConversationAction
@@ -48,6 +50,29 @@ class StartAiConversationAction
             'title' => $task instanceof Task ? AiConversation::titleForTask($task) : null,
         ];
 
+        return DB::transaction(function () use ($user, $project, $source, $agentModelId, $agent, $agentEffortId, $task, $baseAttributes): AiConversation {
+            $conversation = $this->createConversation($user, $project, $source, $agentModelId, $agent, $agentEffortId, $baseAttributes);
+
+            if ($task instanceof Task && $task->status === TaskStatus::Todo) {
+                $task->changeStatus(TaskStatus::Planning);
+            }
+
+            return $conversation;
+        });
+    }
+
+    /**
+     * @param  array{user_id: int, project_id: int, task_id: ?int, title: ?string}  $baseAttributes
+     */
+    private function createConversation(
+        User $user,
+        Project $project,
+        AiConnection|CompanionDevice|null $source,
+        ?string $agentModelId,
+        AgentKind $agent,
+        ?string $agentEffortId,
+        array $baseAttributes,
+    ): AiConversation {
         if ($source instanceof CompanionDevice) {
             ($this->ensureDeviceReady)($user, $source, $project, $agent);
 

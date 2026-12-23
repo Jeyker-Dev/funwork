@@ -18,6 +18,7 @@ class GetDashboardStatsAction
         $project->loadCount([
             'tasks',
             'tasks as todo_tasks_count' => fn (Builder $query): Builder => $query->where('status', TaskStatus::Todo->value),
+            'tasks as planning_tasks_count' => fn (Builder $query): Builder => $query->where('status', TaskStatus::Planning->value),
             'tasks as doing_tasks_count' => fn (Builder $query): Builder => $query->where('status', TaskStatus::Doing->value),
             'tasks as done_tasks_count' => fn (Builder $query): Builder => $query->where('status', TaskStatus::Done->value),
             'tasks as today_tasks_count' => fn (Builder $query): Builder => $query->dueToday($localToday),
@@ -33,6 +34,7 @@ class GetDashboardStatsAction
             inboxCount: (int) $project->inbox_items_count,
             totalTasksCount: $totalTasksCount,
             todoTasksCount: (int) $project->todo_tasks_count,
+            planningTasksCount: (int) $project->planning_tasks_count,
             doingTasksCount: (int) $project->doing_tasks_count,
             doneTasksCount: $doneTasksCount,
             progressPercent: $project->taskProgressPercent(),

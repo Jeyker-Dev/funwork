@@ -111,7 +111,7 @@ class BuildProjectContextAction
 
         $blocks = ['## Open Tasks'];
 
-        foreach ([TaskStatus::Todo, TaskStatus::Doing] as $status) {
+        foreach ([TaskStatus::Todo, TaskStatus::Planning, TaskStatus::Doing] as $status) {
             $tasksForStatus = $openTasks
                 ->filter(fn (Task $task): bool => $task->status === $status)
                 ->values();

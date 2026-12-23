@@ -69,3 +69,13 @@ test('Todo status never returns orange or amber classes', function () {
             ->not->toContain('255,128,64');
     }
 });
+
+test('cases keep the board order with Planning between Todo and Doing', function () {
+    expect(array_map(fn (TaskStatus $status): string => $status->value, TaskStatus::cases()))
+        ->toBe(['Todo', 'Planning', 'Doing', 'Done']);
+});
+
+test('Planning uses the indigo accent', function () {
+    expect(TaskStatus::Planning->dot())->toBe('bg-indigo-500 dark:bg-indigo-400')
+        ->and(TaskStatus::Planning->fluxColor())->toBe('indigo');
+});

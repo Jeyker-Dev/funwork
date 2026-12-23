@@ -104,10 +104,21 @@
                             </td>
 
                             <td class="py-3 px-4 whitespace-nowrap text-xs">
-                                <span class="inline-flex items-center gap-1.5 font-medium text-ink">
-                                    <span class="size-2 rounded-full shrink-0 {{ $task->status->dot() }}" aria-hidden="true"></span>
-                                    <span>{{ $task->status->value }}</span>
-                                </span>
+                                <div class="inline-flex flex-wrap items-center gap-1.5">
+                                    <span class="inline-flex items-center gap-1.5 font-medium text-ink">
+                                        <span class="size-2 rounded-full shrink-0 {{ $task->status->dot() }}" aria-hidden="true"></span>
+                                        <span>{{ $task->status->value }}</span>
+                                    </span>
+
+                                    @if($task->isReadyToReview())
+                                        <span
+                                            data-test="task-ready-to-review"
+                                            class="inline-flex items-center px-1.5 py-0.5 rounded-full border text-[10px] font-semibold border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                        >
+                                            {{ __('Ready to review') }}
+                                        </span>
+                                    @endif
+                                </div>
                             </td>
 
                             <td class="py-3 px-4 whitespace-nowrap text-xs">

@@ -675,3 +675,48 @@ test('read_notebook rejects reading a notebook owned by another user', function 
         ])
         ->assertHasErrors(['You are not authorized to view this notebook.']);
 });
+
+test('update_task_status accepts the Planning status', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+    $task = Task::factory()->create([
+        'project_id' => $project->id,
+        'status' => TaskStatus::Todo,
+    ]);
+
+    KeystoneServer::actingAs($user)
+        ->tool(UpdateTaskStatusTool::class, [
+            'task_id' => $task->id,
+            'status' => 'Planning',
+        ])
+        ->assertOk()
+        ->assertSee('Planning');
+
+    expect($task->fresh()->status)->toBe(TaskStatus::Planning);
+});
+
+test('list_tasks filters tasks by the Planning status', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+
+    Task::factory()->create([
+        'project_id' => $project->id,
+        'title' => 'Planning Task',
+        'status' => TaskStatus::Planning,
+    ]);
+
+    Task::factory()->create([
+        'project_id' => $project->id,
+        'title' => 'Todo Task',
+        'status' => TaskStatus::Todo,
+    ]);
+
+    KeystoneServer::actingAs($user)
+        ->tool(ListTasksTool::class, [
+            'project_id' => $project->id,
+            'status' => 'Planning',
+        ])
+        ->assertOk()
+        ->assertSee('Planning Task')
+        ->assertDontSee('Todo Task');
+});

@@ -16,6 +16,10 @@ use Illuminate\Support\Facades\DB;
 
 class ExpireAgentRunStateAction
 {
+    public function __construct(
+        private readonly SyncTaskStatusForFinishedRunAction $syncTaskStatusForFinishedRun,
+    ) {}
+
     /**
      * @return array{expired_permissions: int, failed_runs: int, timed_out_waiting_runs: int}
      */
@@ -66,6 +70,15 @@ class ExpireAgentRunStateAction
 
                 if ($failedRuns > 0) {
                     $this->failJobsForRuns($staleRunIds, AgentRun::OFFLINE_FAILURE_REASON, $now);
+
+                    $expiredRuns = AgentRun::query()
+                        ->whereIn('id', $staleRunIds)
+                        ->where('status', AgentRunStatus::Failed)
+                        ->get();
+
+                    foreach ($expiredRuns as $expiredRun) {
+                        ($this->syncTaskStatusForFinishedRun)($expiredRun);
+                    }
                 }
             }
 

@@ -14,7 +14,8 @@
     $isHigh = $task->priority === TaskPriority::High;
     $due = TaskDuePresenter::for($task, $localToday);
     $waitingRunsCount = (int) ($task->waiting_runs_count ?? 0);
-    $hasMetadata = $task->area !== null || $isHigh || $due !== null || $waitingRunsCount > 0;
+    $isReadyToReview = $task->isReadyToReview();
+    $hasMetadata = $task->area !== null || $isHigh || $due !== null || $waitingRunsCount > 0 || $isReadyToReview;
 @endphp
 
 <div wire:key="task-{{ $task->id }}" wire:sort:item="{{ $task->id }}">
@@ -103,6 +104,15 @@
                                 'text-ink-subtle' => ! $due->isOverdue && ! $due->isToday,
                             ])>
                                 {{ $due->compactLabel }}
+                            </span>
+                        @endif
+
+                        @if($isReadyToReview)
+                            <span
+                                data-test="task-ready-to-review"
+                                class="inline-flex items-center px-1.5 py-0.5 rounded-full border text-[10px] font-semibold border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                            >
+                                {{ __('Ready to review') }}
                             </span>
                         @endif
 

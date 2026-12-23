@@ -97,10 +97,15 @@ test('stuck rule uses 7-day boundary in user timezone, counts only Doing tasks, 
         'updated_at' => Carbon::parse('2026-11-01 12:00:00', 'UTC'),
     ]);
 
-    // Todo and Done tasks with old status_changed_at must NOT count
+    // Todo, Planning, and Done tasks with old status_changed_at must NOT count
     Task::factory()->create([
         'project_id' => $project->id,
         'status' => TaskStatus::Todo,
+        'status_changed_at' => Carbon::parse('2026-11-01 12:00:00', 'UTC'),
+    ]);
+    Task::factory()->create([
+        'project_id' => $project->id,
+        'status' => TaskStatus::Planning,
         'status_changed_at' => Carbon::parse('2026-11-01 12:00:00', 'UTC'),
     ]);
     Task::factory()->create([
@@ -268,7 +273,7 @@ test('decisions rule fires at 10 tasks with zero decisions, not at 9, and not wh
 
     Task::factory()->create([
         'project_id' => $project->id,
-        'status' => TaskStatus::Todo,
+        'status' => TaskStatus::Planning,
     ]);
 
     $health = app(GetProjectHealthAction::class)($project, $user);
