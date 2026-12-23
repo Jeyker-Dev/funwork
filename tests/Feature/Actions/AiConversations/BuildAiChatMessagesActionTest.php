@@ -10,6 +10,7 @@ use App\Models\Notebook;
 use App\Models\NotebookPage;
 use App\Models\Project;
 use App\Models\Task;
+use App\Models\TaskStep;
 use App\Models\User;
 
 it('builds system instructions first, rebuilds live project context on each call, keeps only Completed history oldest-to-newest, and places the current question last', function () {
@@ -154,4 +155,49 @@ it('truncates oversized project context and adds a partial-context note to instr
     expect($messages[0]->role)->toBe(AiMessageRole::System)
         ->and($messages[0]->content)->toContain('partial')
         ->and(mb_strlen($messages[0]->content))->toBeLessThan(BuildAiChatMessagesAction::MAX_CONTEXT_CHARS + 2_000);
+});
+
+it('tells the model to report plan changes in a keystone-plan block with the current steps when the conversation has a task', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+    $task = Task::factory()->create(['project_id' => $project->id]);
+    TaskStep::factory()->create(['task_id' => $task->id, 'title' => 'Write the migration', 'position' => 0]);
+
+    $conversation = AiConversation::factory()->create([
+        'user_id' => $user->id,
+        'project_id' => $project->id,
+        'task_id' => $task->id,
+    ]);
+    $question = AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::User,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'We decided to drop the migration.',
+    ]);
+
+    $systemContent = app(BuildAiChatMessagesAction::class)($conversation, $question)[0]->content;
+
+    expect($systemContent)
+        ->toContain('```keystone-plan')
+        ->toContain('Write the migration');
+});
+
+it('omits the keystone-plan instruction when the conversation has no task', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+    $conversation = AiConversation::factory()->create([
+        'user_id' => $user->id,
+        'project_id' => $project->id,
+        'task_id' => null,
+    ]);
+    $question = AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::User,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'Any question',
+    ]);
+
+    $systemContent = app(BuildAiChatMessagesAction::class)($conversation, $question)[0]->content;
+
+    expect($systemContent)->not->toContain('keystone-plan');
 });

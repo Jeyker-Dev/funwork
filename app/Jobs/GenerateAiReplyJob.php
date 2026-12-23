@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Actions\AiConversations\ApplyAskPlanBlockAction;
 use App\Actions\AiConversations\BuildAiChatMessagesAction;
 use App\Enums\AiMessageRole;
 use App\Exceptions\AiConversations\MissingAiConnectionException;
@@ -44,8 +45,11 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
         return (string) $this->assistantMessage->id;
     }
 
-    public function handle(AiProviderResolver $resolver, BuildAiChatMessagesAction $buildMessages): void
-    {
+    public function handle(
+        AiProviderResolver $resolver,
+        BuildAiChatMessagesAction $buildMessages,
+        ?ApplyAskPlanBlockAction $applyAskPlanBlock = null,
+    ): void {
         $message = $this->assistantMessage->fresh([
             'conversation.project',
             'conversation.user',
@@ -103,6 +107,7 @@ class GenerateAiReplyJob implements ShouldBeUnique, ShouldQueue
             $reply = $resolver->resolve($connection)->chat($connection, $chatMessages);
 
             if ($message->markCompletedIfPending($reply->text, $reply->model)) {
+                ($applyAskPlanBlock ?? app(ApplyAskPlanBlockAction::class))($message);
                 $conversation->touch();
             }
         } catch (BusinessRuleException $exception) {

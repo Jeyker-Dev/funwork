@@ -2,12 +2,15 @@
 
 namespace App\Actions\AiConversations;
 
+use App\Actions\Companion\Support\AgentRunPlanBlock;
 use App\Actions\Projects\BuildProjectContextAction;
 use App\Data\AiProviders\AiChatMessage;
 use App\Enums\AiMessageRole;
 use App\Enums\AiMessageStatus;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
+use App\Models\Task;
+use App\Models\TaskStep;
 use Illuminate\Support\Collection;
 
 /**
@@ -33,7 +36,7 @@ class BuildAiChatMessagesAction
 
         $systemMessage = new AiChatMessage(
             role: AiMessageRole::System,
-            content: $this->buildSystemContent($context, $isContextTruncated),
+            content: $this->buildSystemContent($conversation, $context, $isContextTruncated),
         );
 
         $historyMessages = $this->historyMessages($conversation, $currentUserMessage);
@@ -93,7 +96,7 @@ class BuildAiChatMessagesAction
         return $selected;
     }
 
-    private function buildSystemContent(string $context, bool $isContextTruncated): string
+    private function buildSystemContent(AiConversation $conversation, string $context, bool $isContextTruncated): string
     {
         $instructions = [
             'You are Keystone\'s project assistant.',
@@ -107,6 +110,33 @@ class BuildAiChatMessagesAction
             $instructions[] = 'Note: The project context below is partial because it exceeded the size limit; mention this if relevant details might be missing.';
         }
 
+        $task = $conversation->task;
+
+        if ($task instanceof Task) {
+            $instructions[] = $this->planBlockInstructions($task);
+        }
+
         return implode("\n", $instructions)."\n\n## Project Context\n\n".$context;
+    }
+
+    private function planBlockInstructions(Task $task): string
+    {
+        $stepTitles = $task->steps
+            ->map(static fn (TaskStep $step): string => '- '.$step->title)
+            ->implode("\n");
+
+        return implode("\n", [
+            'This conversation is about a task. If a decision in this conversation changes the task plan, end your reply with a `'.AgentRunPlanBlock::FENCE_TAG.'` fenced JSON block that lists only the changed steps.',
+            'Use an existing step title exactly as written below to update that step. Use a new title to add a step. Copy titles character for character; do not translate them.',
+            'Allowed status values: `pending`, `in_progress`, `completed`. Do not write anything after the closing fence. If the plan did not change, do not include the block.',
+            "Current plan steps:\n".($stepTitles !== '' ? $stepTitles : '(none)'),
+            '```'.AgentRunPlanBlock::FENCE_TAG,
+            '{',
+            '  "steps": [',
+            '    {"title": "Exact step title", "status": "completed"}',
+            '  ]',
+            '}',
+            '```',
+        ]);
     }
 }

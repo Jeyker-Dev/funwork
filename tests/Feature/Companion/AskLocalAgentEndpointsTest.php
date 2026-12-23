@@ -19,6 +19,7 @@ use App\Models\CompanionDevice;
 use App\Models\CompanionJob;
 use App\Models\Project;
 use App\Models\Task;
+use App\Models\TaskStep;
 use App\Models\User;
 
 function createPairedAskFor(User $user, ?Project $project = null, string $question = 'Explain the task model.'): array
@@ -100,8 +101,27 @@ it('returns project_id, capped history, question, and project context for the ow
                 ],
                 'question' => 'What is next?',
                 'previous_assistant_message_id' => $failedAssistant->id,
+                'task_id' => null,
+                'plan_steps' => [],
             ],
         ]);
+});
+
+it('returns the linked task id and its steps in position order for the companion prompt', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->for($user, 'owner')->create(['name' => 'Alpha']);
+    $task = Task::factory()->for($project)->create(['title' => 'Live plan']);
+    TaskStep::factory()->for($task)->create(['title' => 'Second step', 'position' => 1]);
+    TaskStep::factory()->for($task)->create(['title' => 'First step', 'position' => 0]);
+
+    [$device, $plainToken, $conversation, $assistantMessage] = createPairedAskFor($user, $project);
+    $conversation->update(['task_id' => $task->id]);
+
+    $this->withHeader('Authorization', 'Bearer '.$plainToken)
+        ->getJson(route('companion.asks.show', ['message' => $assistantMessage->id]))
+        ->assertSuccessful()
+        ->assertJsonPath('ask.task_id', $task->id)
+        ->assertJsonPath('ask.plan_steps', ['First step', 'Second step']);
 });
 
 it('reports no previous assistant message for the first question of a conversation', function () {

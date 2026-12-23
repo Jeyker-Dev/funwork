@@ -2,6 +2,7 @@
 
 namespace App\Actions\Companion;
 
+use App\Actions\AiConversations\ApplyAskPlanBlockAction;
 use App\Data\Companion\FinishCompanionAskData;
 use App\Enums\AgentPermissionStatus;
 use App\Enums\AiMessageStatus;
@@ -23,6 +24,7 @@ class FinishCompanionAskAction
 
     public function __construct(
         private readonly FindDeviceAskMessageAction $findDeviceAskMessage,
+        private readonly ApplyAskPlanBlockAction $applyAskPlanBlock,
     ) {}
 
     public function __invoke(CompanionDevice $device, int $messageId, FinishCompanionAskData $input): AiMessage
@@ -77,6 +79,10 @@ class FinishCompanionAskAction
             }
 
             $message->update($attributes);
+
+            if ($attributes['status'] === AiMessageStatus::Completed) {
+                ($this->applyAskPlanBlock)($message);
+            }
 
             AiMessagePermission::query()
                 ->where('ai_message_id', $message->id)
