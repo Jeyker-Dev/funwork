@@ -1,7 +1,9 @@
 <?php
 
 use App\Actions\AiConversations\CancelAiReplyAction;
+use App\Actions\AiConversations\ConfirmAskPlanChangeAction;
 use App\Actions\AiConversations\DeleteAiConversationAction;
+use App\Actions\AiConversations\DismissAskPlanChangeAction;
 use App\Actions\AiConversations\EditAiMessageAction;
 use App\Actions\AiConversations\RegenerateAiReplyAction;
 use App\Actions\AiConversations\RenameAiConversationAction;
@@ -11,6 +13,7 @@ use App\Actions\AiConversations\SelectAiConversationModelAction;
 use App\Actions\AiConversations\SendAiMessageAction;
 use App\Actions\AiConversations\StartAiConversationAction;
 use App\Actions\AiConversations\SwitchAiConversationSourceAction;
+use App\Actions\AiConversations\UndoAskPlanChangesAction;
 use App\Actions\Companion\DecideAskPermissionAction;
 use App\Actions\Companion\EnsureDeviceReadyForProjectAction;
 use App\Actions\RunBriefs\ConfirmRunBriefAction;
@@ -594,8 +597,26 @@ class extends Component
                 'answer_ms',
                 'status',
                 'error',
+                'plan_warning',
+                'plan_changes',
                 'created_at',
             ]);
+    }
+
+    /**
+     * @return list<int>
+     */
+    #[Computed]
+    public function changedTaskStepIds(): array
+    {
+        return $this->messages
+            ->filter(static fn (AiMessage $message): bool => $message->hasPlanChanges())
+            ->flatMap(static fn (AiMessage $message): array => array_column($message->appliedPlanChanges(), 'step_id'))
+            ->filter(static fn (mixed $stepId): bool => is_int($stepId) || is_numeric($stepId))
+            ->map(static fn (mixed $stepId): int => (int) $stepId)
+            ->unique()
+            ->values()
+            ->all();
     }
 
     /**
@@ -1044,6 +1065,63 @@ class extends Component
         $this->decideAskPermission($permissionId, false, $decidePermission);
     }
 
+    public function undoPlanChanges(int $messageId, UndoAskPlanChangesAction $undoPlanChanges): void
+    {
+        $this->resetErrorBag('plan');
+        $message = $this->findAssistantMessageInProjectOrFail($messageId);
+
+        if ($message->ai_conversation_id !== $this->conversationId) {
+            abort(404);
+        }
+
+        try {
+            $undoPlanChanges($message, Auth::user());
+            $this->clearComputedCaches();
+        } catch (BusinessRuleException $exception) {
+            $this->addError('plan', $exception->getMessage());
+        }
+    }
+
+    public function confirmPlanStepChange(
+        int $messageId,
+        int $stepId,
+        ConfirmAskPlanChangeAction $confirmPlanStepChange,
+    ): void {
+        $this->resetErrorBag('plan');
+        $message = $this->findAssistantMessageInProjectOrFail($messageId);
+
+        if ($message->ai_conversation_id !== $this->conversationId) {
+            abort(404);
+        }
+
+        try {
+            $confirmPlanStepChange($message, Auth::user(), $stepId);
+            $this->clearComputedCaches();
+        } catch (BusinessRuleException $exception) {
+            $this->addError('plan', $exception->getMessage());
+        }
+    }
+
+    public function dismissPlanStepChange(
+        int $messageId,
+        int $stepId,
+        DismissAskPlanChangeAction $dismissPlanStepChange,
+    ): void {
+        $this->resetErrorBag('plan');
+        $message = $this->findAssistantMessageInProjectOrFail($messageId);
+
+        if ($message->ai_conversation_id !== $this->conversationId) {
+            abort(404);
+        }
+
+        try {
+            $dismissPlanStepChange($message, Auth::user(), $stepId);
+            $this->clearComputedCaches();
+        } catch (BusinessRuleException $exception) {
+            $this->addError('plan', $exception->getMessage());
+        }
+    }
+
     public function startEditMessage(int $messageId): void
     {
         $this->resetErrorBag('editingDraft');
@@ -1353,6 +1431,7 @@ class extends Component
             $this->citedRunBriefMessages,
             $this->activeEffortState,
             $this->messages,
+            $this->changedTaskStepIds,
             $this->pendingAssistantMessages,
             $this->hasPendingReply,
             $this->latestAssistantMessageId,
@@ -1609,7 +1688,9 @@ class extends Component
                         <x-projects.ask.task-plan-card
                             :task="$this->linkedTask"
                             :project="$this->project"
+                            :changed-step-ids="$this->changedTaskStepIds"
                         />
+                        <flux:error name="plan" />
                     @endif
 
                     @if ($this->messages->isEmpty())
@@ -1866,6 +1947,10 @@ class extends Component
                                                         {{ __('Stopped') }}
                                                     </span>
                                                 </div>
+                                            @endif
+
+                                            @if ($message->status->isCompleted())
+                                                @include('components.projects.ask.plan-update-feedback', ['message' => $message])
                                             @endif
 
                                             @include('components.projects.ask.tools-used', ['message' => $message])

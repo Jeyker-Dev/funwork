@@ -1,6 +1,7 @@
 @props([
     'task',
     'project',
+    'changedStepIds' => [],
 ])
 
 @php
@@ -68,9 +69,12 @@
         @else
             <ol data-test="ask-task-steps-list" aria-label="{{ __('Steps') }}" class="space-y-2">
                 @foreach ($steps as $step)
+                    @php
+                        $isChanged = in_array($step->id, $changedStepIds, true);
+                    @endphp
                     <li
                         wire:key="ask-task-plan-step-{{ $step->id }}"
-                        class="flex items-start justify-between gap-2.5 p-2.5 rounded-lg bg-surface-card border border-ghost min-w-0"
+                        class="flex items-start justify-between gap-2.5 p-2.5 rounded-lg border min-w-0 {{ $isChanged ? 'bg-amber-50/50 border-amber-200 dark:bg-amber-950/25 dark:border-amber-800/70' : 'bg-surface-card border-ghost' }}"
                     >
                         <div class="flex items-start gap-2 min-w-0 flex-1">
                             <span class="w-4 text-xs font-mono font-medium text-ink-muted tabular-nums shrink-0 pt-0.5">
@@ -81,14 +85,26 @@
                             </span>
                         </div>
 
-                        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 {{ $step->status->chipClasses() }}">
-                            @if ($step->status === \App\Enums\TaskStepStatus::Running)
-                                <span class="size-1.5 rounded-full bg-brand shrink-0" aria-hidden="true"></span>
-                            @elseif ($step->status === \App\Enums\TaskStepStatus::Done)
-                                <flux:icon name="check" class="size-3 shrink-0" aria-hidden="true" />
+                        <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                            @if ($isChanged)
+                                <span
+                                    data-test="ask-step-changed-{{ $step->id }}"
+                                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 border border-amber-200 text-amber-800 dark:bg-amber-950/50 dark:border-amber-800 dark:text-amber-300 shrink-0"
+                                >
+                                    <flux:icon.pencil-square variant="micro" class="size-3 shrink-0" aria-hidden="true" />
+                                    <span>{{ __('Changed') }}</span>
+                                </span>
                             @endif
-                            <span>{{ __($step->status->label()) }}</span>
-                        </span>
+
+                            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 {{ $step->status->chipClasses() }}">
+                                @if ($step->status === \App\Enums\TaskStepStatus::Running)
+                                    <span class="size-1.5 rounded-full bg-brand shrink-0" aria-hidden="true"></span>
+                                @elseif ($step->status === \App\Enums\TaskStepStatus::Done)
+                                    <flux:icon name="check" class="size-3 shrink-0" aria-hidden="true" />
+                                @endif
+                                <span>{{ __($step->status->label()) }}</span>
+                            </span>
+                        </div>
                     </li>
                 @endforeach
             </ol>

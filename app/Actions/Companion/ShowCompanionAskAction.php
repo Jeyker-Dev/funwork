@@ -26,6 +26,8 @@ class ShowCompanionAskAction
      *     history: list<array{role: string, content: string}>,
      *     question: string,
      *     previous_assistant_message_id: int|null,
+     *     task_id: int|null,
+     *     plan_steps: list<string>,
      * }
      */
     public function __invoke(CompanionDevice $device, int $messageId): array
@@ -58,6 +60,8 @@ class ShowCompanionAskAction
             $this->buildMessages->historyMessages($conversation, $currentUserMessage),
         );
 
+        $task = $conversation->task;
+
         return [
             'id' => $assistantMessage->id,
             'ai_conversation_id' => $conversation->id,
@@ -67,6 +71,10 @@ class ShowCompanionAskAction
             'history' => $history,
             'question' => $currentUserMessage->content,
             'previous_assistant_message_id' => $previousAssistantMessageId,
+            'task_id' => $task?->id,
+            'plan_steps' => $task === null
+                ? []
+                : $task->steps->pluck('title')->values()->all(),
         ];
     }
 }

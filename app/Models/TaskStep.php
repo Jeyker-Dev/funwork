@@ -49,4 +49,9 @@ class TaskStep extends Model
     {
         return $this->belongsTo(AgentRun::class, 'completed_by_run_id');
     }
+
+    public function isCompletedByRun(): bool
+    {
+        return $this->status === TaskStepStatus::Done && $this->completed_by_run_id !== null;
+    }
 }

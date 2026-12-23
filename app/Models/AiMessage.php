@@ -27,6 +27,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'answer_ms',
     'status',
     'error',
+    'plan_warning',
+    'plan_changes',
 ])]
 class AiMessage extends Model
 {
@@ -62,6 +64,8 @@ class AiMessage extends Model
 
     public const int MAX_FAILURE_REASON_LENGTH = 1_000;
 
+    public const int MAX_PLAN_WARNING_LENGTH = 255;
+
     public const int MAX_TIMING_MS = 86_400_000;
 
     public const int COMPANION_TIMEOUT_MINUTES = 5;
@@ -78,6 +82,7 @@ class AiMessage extends Model
             'files_read' => 'array',
             'tools_used' => 'array',
             'usage' => 'array',
+            'plan_changes' => 'array',
             'last_chunk_sequence' => 'integer',
             'pickup_ms' => 'integer',
             'setup_ms' => 'integer',
@@ -137,6 +142,54 @@ class AiMessage extends Model
         return $grouped['skills'] !== []
             || $grouped['mcp_calls'] !== []
             || $grouped['commands'] !== [];
+    }
+
+    /**
+     * @return list<array{
+     *     step_id: int,
+     *     action: string,
+     *     title: string,
+     *     previous_status: ?string,
+     *     previous_completed_by_run_id: ?int,
+     *     next_status: string,
+     * }>
+     */
+    public function appliedPlanChanges(): array
+    {
+        $applied = is_array($this->plan_changes) ? ($this->plan_changes['applied'] ?? null) : null;
+
+        return is_array($applied) ? array_values($applied) : [];
+    }
+
+    /**
+     * @return list<array{
+     *     step_id: int,
+     *     title: string,
+     *     current_status: string,
+     *     completed_by_run_id: int,
+     *     proposed_status: string,
+     * }>
+     */
+    public function pendingPlanConfirmations(): array
+    {
+        $pending = is_array($this->plan_changes) ? ($this->plan_changes['pending_confirmation'] ?? null) : null;
+
+        return is_array($pending) ? array_values($pending) : [];
+    }
+
+    public function hasPlanChanges(): bool
+    {
+        return $this->appliedPlanChanges() !== [] && ! $this->isPlanChangeUndone();
+    }
+
+    public function isPlanChangeUndone(): bool
+    {
+        return is_array($this->plan_changes) && filled($this->plan_changes['undone_at'] ?? null);
+    }
+
+    public function hasPendingPlanConfirmations(): bool
+    {
+        return $this->pendingPlanConfirmations() !== [];
     }
 
     public function markCompleted(string $content, string $model): void
@@ -223,6 +276,8 @@ class AiMessage extends Model
             'answer_ms' => null,
             'status' => AiMessageStatus::Pending,
             'error' => null,
+            'plan_warning' => null,
+            'plan_changes' => null,
         ]);
     }
 
@@ -242,6 +297,8 @@ class AiMessage extends Model
             'answer_ms' => null,
             'status' => AiMessageStatus::Pending,
             'error' => null,
+            'plan_warning' => null,
+            'plan_changes' => null,
         ]);
     }
 
