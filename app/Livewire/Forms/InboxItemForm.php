@@ -11,7 +11,8 @@ use Livewire\Form;
 
 class InboxItemForm extends Form
 {
-    #[Validate('required|string|max:1000')]
+    #[Validate('required', message: 'Please write the idea before saving.')]
+    #[Validate(['string', 'max:1000'])]
     public string $content = '';
 
     public ?int $projectId = null;

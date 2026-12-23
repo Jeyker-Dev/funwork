@@ -61,6 +61,16 @@
 
             <button
                 type="button"
+                wire:click="$dispatch('open-edit-item-modal', { id: {{ $item->id }} })"
+                aria-label="Edit item: {{ Str::limit($item->content, 40) }}"
+                title="Edit"
+                class="inline-flex items-center justify-center p-1.5 max-md:min-h-11 max-md:min-w-11 md:size-7 rounded-lg bg-surface-card border border-ghost text-ink-muted hover:text-ink text-xs shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            >
+                <flux:icon name="pencil-square" class="size-4" aria-hidden="true" />
+            </button>
+
+            <button
+                type="button"
                 wire:click="$dispatch('open-delete-item-modal', { id: {{ $item->id }} })"
                 aria-label="Delete item: {{ Str::limit($item->content, 40) }}"
                 title="Delete"

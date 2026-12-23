@@ -74,6 +74,7 @@ class extends Component {
     }
 
     #[On('quick-capture-saved')]
+    #[On('item-updated')]
     public function refreshInbox(): void
     {
     }
@@ -205,5 +206,6 @@ class extends Component {
 
     <livewire:projects.inbox.convert-to-task />
     <livewire:projects.inbox.convert-to-notebook />
+    <livewire:projects.inbox.edit-item-modal />
     <livewire:projects.inbox.delete-item-modal />
 </div>
