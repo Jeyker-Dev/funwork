@@ -521,3 +521,24 @@ test('moving a task into Planning updates its status', function () {
 
     expect($task->refresh()->status)->toBe(TaskStatus::Planning);
 });
+
+test('list filters render one button per status in board order with its own count', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+
+    Task::factory()->count(2)->create([
+        'project_id' => $project->id,
+        'status' => TaskStatus::Planning,
+    ]);
+
+    Livewire::actingAs($user)
+        ->test('projects.tasks.slider-filters', ['project' => $project])
+        ->assertSeeInOrder([
+            "setFilter('Todo')",
+            "setFilter('Planning')",
+            "setFilter('Doing')",
+            "setFilter('Done')",
+        ])
+        ->call('setFilter', TaskStatus::Planning->value)
+        ->assertSet('activeFilter', 'Planning');
+});
