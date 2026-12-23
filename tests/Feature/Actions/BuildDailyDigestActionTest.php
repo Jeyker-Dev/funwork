@@ -234,3 +234,32 @@ it('handles daylight saving time transitions cleanly when computing the 3-day wi
     expect($digest->date)->toBe('2026-11-01')
         ->and($digest->upcomingTasks->pluck('id')->all())->toBe([$dayThree->id]);
 });
+
+it('includes Planning tasks in overdue, today, and upcoming digest buckets', function () {
+    $this->travelTo(Carbon::parse('2026-11-03 12:00:00', 'UTC'));
+
+    $user = User::factory()->create(['timezone' => 'UTC']);
+    $project = Project::factory()->create(['owner_id' => $user->id]);
+
+    $overdue = Task::factory()->create([
+        'project_id' => $project->id,
+        'status' => TaskStatus::Planning,
+        'due_date' => '2026-11-02 00:00:00',
+    ]);
+    $today = Task::factory()->create([
+        'project_id' => $project->id,
+        'status' => TaskStatus::Planning,
+        'due_date' => '2026-11-03 00:00:00',
+    ]);
+    $upcoming = Task::factory()->create([
+        'project_id' => $project->id,
+        'status' => TaskStatus::Planning,
+        'due_date' => '2026-11-05 00:00:00',
+    ]);
+
+    $digest = app(BuildDailyDigestAction::class)($user);
+
+    expect($digest->overdueTasks->pluck('id')->all())->toBe([$overdue->id])
+        ->and($digest->todayTasks->pluck('id')->all())->toBe([$today->id])
+        ->and($digest->upcomingTasks->pluck('id')->all())->toBe([$upcoming->id]);
+});

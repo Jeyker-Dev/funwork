@@ -58,6 +58,15 @@ test('builds complete project context markdown with sections in order and exclud
         'due_date' => '2026-12-01 00:00:00',
         'position' => 1,
     ]);
+    $planningBackend = Task::factory()->create([
+        'project_id' => $project->id,
+        'area_id' => $backend->id,
+        'title' => 'Design planning transition',
+        'status' => TaskStatus::Planning,
+        'priority' => TaskPriority::Medium,
+        'due_date' => null,
+        'position' => 1,
+    ]);
     $doingFrontend = Task::factory()->create([
         'project_id' => $project->id,
         'area_id' => $frontend->id,
@@ -163,6 +172,7 @@ test('builds complete project context markdown with sections in order and exclud
         ->toContain('- Frontend')
         ->toContain('## Open Tasks')
         ->toContain("Build brief action (Priority: High, Due: 2026-12-01, ID: {$todoBackend->id})")
+        ->toContain("Design planning transition (Priority: Medium, ID: {$planningBackend->id})")
         ->toContain("Unassigned todo task (Priority: Low, ID: {$todoNoArea->id})")
         ->toContain("Add copy button (Priority: Medium, ID: {$doingFrontend->id})")
         ->not->toContain($doneTask->title)
@@ -200,6 +210,7 @@ test('builds complete project context markdown with sections in order and exclud
         strpos($markdown, '### Todo'),
         strpos($markdown, '#### Backend'),
         strpos($markdown, '#### No area'),
+        strpos($markdown, '### Planning'),
         strpos($markdown, '### Doing'),
         strpos($markdown, '## Decisions'),
         strpos($markdown, '## Notebooks'),
@@ -214,6 +225,28 @@ test('builds complete project context markdown with sections in order and exclud
     sort($sortedPositions);
 
     expect($sectionPositions)->toBe($sortedPositions);
+});
+
+test('includes Planning tasks when a project only has Planning tasks', function () {
+    $owner = User::factory()->create();
+    $project = Project::factory()->create(['owner_id' => $owner->id]);
+
+    $planningTask = Task::factory()->create([
+        'project_id' => $project->id,
+        'title' => 'Scope API endpoints',
+        'status' => TaskStatus::Planning,
+        'priority' => TaskPriority::High,
+        'due_date' => null,
+    ]);
+
+    $markdown = app(BuildProjectContextAction::class)($project, $owner);
+
+    expect($markdown)
+        ->toContain('## Open Tasks')
+        ->toContain('### Planning')
+        ->toContain("Scope API endpoints (Priority: High, ID: {$planningTask->id})")
+        ->not->toContain('### Todo')
+        ->not->toContain('### Doing');
 });
 
 test('omits empty sections while keeping non-empty ones', function () {

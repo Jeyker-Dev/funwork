@@ -33,8 +33,9 @@ test('header displays project details, single progress bar, and task status brea
     ]);
 
     Task::factory()->count(2)->create(['project_id' => $project->id, 'status' => TaskStatus::Todo]);
+    Task::factory()->count(1)->create(['project_id' => $project->id, 'status' => TaskStatus::Planning]);
     Task::factory()->count(1)->create(['project_id' => $project->id, 'status' => TaskStatus::Doing]);
-    Task::factory()->count(3)->create(['project_id' => $project->id, 'status' => TaskStatus::Done]);
+    Task::factory()->count(4)->create(['project_id' => $project->id, 'status' => TaskStatus::Done]);
 
     $this->actingAs($user);
 
@@ -43,10 +44,11 @@ test('header displays project details, single progress bar, and task status brea
         ->assertSee('Website Relaunch')
         ->assertSee('Design')
         ->assertSee('Due Dec 10, 2026')
-        ->assertSee('3 of 6 tasks done')
+        ->assertSee('4 of 8 tasks done')
         ->assertSee('Todo 2')
+        ->assertSee('Planning 1')
         ->assertSee('Doing 1')
-        ->assertSee('Done 3')
+        ->assertSee('Done 4')
         ->assertDontSee('Buenos días')
         ->assertDontSee('Tareas para hoy')
         ->assertDontSee('Ideas en Inbox')

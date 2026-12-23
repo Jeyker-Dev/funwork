@@ -28,6 +28,13 @@ test('it counts open tasks, today tasks in user timezone, and inbox items via re
         'due_date' => '2026-11-03 00:00:00',
     ]);
 
+    // Planning task due on another day - counted as open and planning
+    Task::factory()->create([
+        'project_id' => $project->id,
+        'status' => TaskStatus::Planning,
+        'due_date' => '2026-11-02 00:00:00',
+    ]);
+
     // Open task due on another day
     Task::factory()->create([
         'project_id' => $project->id,
@@ -64,14 +71,15 @@ test('it counts open tasks, today tasks in user timezone, and inbox items via re
 
     $stats = (new GetDashboardStatsAction)($project, $user);
 
-    expect($stats->openTasksCount)->toBe(3)
+    expect($stats->openTasksCount)->toBe(4)
         ->and($stats->todayTasksCount)->toBe(1)
         ->and($stats->inboxCount)->toBe(2)
-        ->and($stats->totalTasksCount)->toBe(4)
+        ->and($stats->totalTasksCount)->toBe(5)
         ->and($stats->todoTasksCount)->toBe(2)
+        ->and($stats->planningTasksCount)->toBe(1)
         ->and($stats->doingTasksCount)->toBe(1)
         ->and($stats->doneTasksCount)->toBe(1)
-        ->and($stats->progressPercent)->toBe(25);
+        ->and($stats->progressPercent)->toBe(20);
 });
 
 test('it respects UTC when user has UTC timezone', function () {

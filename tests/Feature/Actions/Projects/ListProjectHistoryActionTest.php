@@ -37,6 +37,12 @@ it('collects only completed tasks, accepted decisions, created notebooks, and no
 
     Task::factory()->create([
         'project_id' => $project->id,
+        'title' => 'Open Planning Task',
+        'status' => TaskStatus::Planning,
+    ]);
+
+    Task::factory()->create([
+        'project_id' => $project->id,
         'title' => 'Open Doing Task',
         'status' => TaskStatus::Doing,
     ]);
