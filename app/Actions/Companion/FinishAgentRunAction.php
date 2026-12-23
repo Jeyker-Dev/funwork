@@ -16,6 +16,7 @@ class FinishAgentRunAction
 {
     public function __construct(
         private readonly SyncAgentRunPlanFromOutputAction $syncPlanFromOutput,
+        private readonly SyncTaskStatusForFinishedRunAction $syncTaskStatusForFinishedRun,
     ) {}
 
     public function __invoke(CompanionDevice $device, int $runId, FinishAgentRunData $input): AgentRun
@@ -61,7 +62,10 @@ class FinishAgentRunAction
                 ($this->syncPlanFromOutput)($run);
             }
 
-            return $run->refresh();
+            $run = $run->refresh();
+            ($this->syncTaskStatusForFinishedRun)($run);
+
+            return $run;
         });
     }
 

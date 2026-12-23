@@ -8,6 +8,7 @@ use App\Enums\AgentRunStatus;
 use App\Enums\CompanionJobStatus;
 use App\Enums\CompanionJobType;
 use App\Enums\RunBriefStatus;
+use App\Enums\TaskStatus;
 use App\Exceptions\Companion\CompanionAgentMissingException;
 use App\Exceptions\Companion\CompanionAgentSignedOutException;
 use App\Exceptions\Companion\CompanionDeviceOfflineException;
@@ -119,6 +120,10 @@ class StartAgentRunAction
                 'status' => CompanionJobStatus::Pending,
                 'expires_at' => now()->addSeconds(CompanionJob::PENDING_TTL_SECONDS),
             ]);
+
+            if ($task->status !== TaskStatus::Doing) {
+                $task->changeStatus(TaskStatus::Doing);
+            }
 
             return $run->refresh();
         });

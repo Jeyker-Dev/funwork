@@ -174,7 +174,7 @@ new class extends Component {
     {
         $user = Auth::user();
         $query = Task::query()
-            ->with('area')
+            ->with(['area', 'latestAgentRun:agent_runs.id,agent_runs.task_id,agent_runs.status'])
             ->when(
                 $user instanceof User,
                 fn (Builder $taskQuery): Builder => $taskQuery->withCount([

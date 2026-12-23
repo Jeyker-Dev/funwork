@@ -182,7 +182,7 @@ new class extends Component
     {
         $task = $this->deleted
             ? null
-            : Task::with('area')->where('project_id', $this->project->id)->find($this->taskId);
+            : Task::with(['area', 'latestAgentRun:agent_runs.id,agent_runs.task_id,agent_runs.status'])->where('project_id', $this->project->id)->find($this->taskId);
 
         if ($task === null) {
             return [
@@ -284,20 +284,31 @@ new class extends Component
             <div class="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6 tasks-scroll">
                 {{-- Top bar: Status selector + Close --}}
                 <div class="flex items-center justify-between gap-3">
-                    <div class="inline-flex items-center gap-2 rounded-full bg-surface-low px-3 py-1.5 border border-ghost">
-                        <span class="size-2 rounded-full shrink-0 {{ $selectedStatus->dot() }}" aria-hidden="true"></span>
-                        <label for="panel-status-{{ $taskId }}" class="sr-only">Status</label>
-                        <select
-                            id="panel-status-{{ $taskId }}"
-                            wire:model.live="form.status"
-                            class="bg-transparent text-xs font-medium text-ink focus:outline-none cursor-pointer pr-1"
-                        >
-                            @foreach(TaskStatus::cases() as $statusOption)
-                                <option value="{{ $statusOption->value }}" class="bg-surface-card text-ink">
-                                    {{ $statusOption->value }}
-                                </option>
-                            @endforeach
-                        </select>
+                    <div class="flex flex-wrap items-center gap-2 min-w-0">
+                        <div class="inline-flex items-center gap-2 rounded-full bg-surface-low px-3 py-1.5 border border-ghost">
+                            <span class="size-2 rounded-full shrink-0 {{ $selectedStatus->dot() }}" aria-hidden="true"></span>
+                            <label for="panel-status-{{ $taskId }}" class="sr-only">Status</label>
+                            <select
+                                id="panel-status-{{ $taskId }}"
+                                wire:model.live="form.status"
+                                class="bg-transparent text-xs font-medium text-ink focus:outline-none cursor-pointer pr-1"
+                            >
+                                @foreach(TaskStatus::cases() as $statusOption)
+                                    <option value="{{ $statusOption->value }}" class="bg-surface-card text-ink">
+                                        {{ $statusOption->value }}
+                                    </option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        @if($task->isReadyToReview() && $selectedStatus === TaskStatus::Doing)
+                            <span
+                                data-test="task-ready-to-review"
+                                class="inline-flex items-center px-2 py-0.5 rounded-full border text-[11px] font-semibold border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                            >
+                                {{ __('Ready to review') }}
+                            </span>
+                        @endif
                     </div>
 
                     <div class="flex items-center gap-1.5">

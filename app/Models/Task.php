@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\AgentRunStatus;
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
 use App\Support\Markdown;
@@ -14,6 +15,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
@@ -87,6 +89,17 @@ class Task extends Model
     public function agentRuns(): HasMany
     {
         return $this->hasMany(AgentRun::class)->latest('id');
+    }
+
+    public function latestAgentRun(): HasOne
+    {
+        return $this->hasOne(AgentRun::class)->latestOfMany();
+    }
+
+    public function isReadyToReview(): bool
+    {
+        return $this->status === TaskStatus::Doing
+            && $this->latestAgentRun?->status === AgentRunStatus::Completed;
     }
 
     public function aiConversations(): HasMany
