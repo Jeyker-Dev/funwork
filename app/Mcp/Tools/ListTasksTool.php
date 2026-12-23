@@ -17,7 +17,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('list_tasks')]
-#[Description('List tasks in a Keystone project, optionally filtered by status (Todo, Doing, Done) and area slug.')]
+#[Description('List tasks in a Keystone project, optionally filtered by status (Todo, Planning, Doing, Done) and area slug.')]
 class ListTasksTool extends KeystoneTool
 {
     public const NO_AREA_FILTER = 'none';
@@ -32,7 +32,7 @@ class ListTasksTool extends KeystoneTool
                 ->description('ID of the project.'),
             'status' => $schema->string()
                 ->enum(array_column(TaskStatus::cases(), 'value'))
-                ->description('Optional task status filter: Todo, Doing, or Done.'),
+                ->description('Optional task status filter: Todo, Planning, Doing, or Done.'),
             'area' => $schema->string()
                 ->description('Optional area slug (e.g. backend, frontend) or "none" for tasks without an area.'),
         ];

@@ -52,6 +52,7 @@ new class extends Component
 @php
     $countClasses = match ($status) {
         TaskStatus::Todo->value => 'bg-brand-strong',
+        TaskStatus::Planning->value => 'bg-indigo-600',
         TaskStatus::Doing->value => 'bg-yellow-600',
         TaskStatus::Done->value => 'bg-green-600',
         default => 'bg-gray-500',

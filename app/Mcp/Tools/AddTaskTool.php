@@ -55,7 +55,7 @@ class AddTaskTool extends KeystoneTool
             'status' => $schema->string()
                 ->enum(array_column(TaskStatus::cases(), 'value'))
                 ->default(TaskStatus::Todo->value)
-                ->description('Initial task status: Todo, Doing, or Done.'),
+                ->description('Initial task status: Todo, Planning, Doing, or Done.'),
             'priority' => $schema->string()
                 ->enum(array_column(TaskPriority::cases(), 'value'))
                 ->default(TaskPriority::Low->value)

@@ -15,7 +15,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('update_task_status')]
-#[Description('Update the status of a Keystone task (Todo, Doing, or Done).')]
+#[Description('Update the status of a Keystone task (Todo, Planning, Doing, or Done).')]
 class UpdateTaskStatusTool extends KeystoneTool
 {
     protected string $authorizationMessage = 'You are not authorized to update this task.';
@@ -29,7 +29,7 @@ class UpdateTaskStatusTool extends KeystoneTool
             'status' => $schema->string()
                 ->enum(array_column(TaskStatus::cases(), 'value'))
                 ->required()
-                ->description('New status for the task: Todo, Doing, or Done.'),
+                ->description('New status for the task: Todo, Planning, Doing, or Done.'),
         ];
     }
 
