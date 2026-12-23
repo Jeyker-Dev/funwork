@@ -175,7 +175,7 @@ describe('ExpireAgentRunStateAction companion jobs', function (): void {
         $freshRun = $run->fresh();
         $freshJob = $job->fresh();
 
-        expect($freshRun->status)->toBe(AgentRunStatus::Cancelled)
+        expect($freshRun->status)->toBe(AgentRunStatus::ClosedForInactivity)
             ->and($freshRun->stop_reason)->toBe(AgentRun::WAITING_TIMEOUT_STOP_REASON)
             ->and($freshJob->status)->toBe(CompanionJobStatus::Failed)
             ->and($freshJob->result)->toBe(['reason' => AgentRun::WAITING_TIMEOUT_FAILURE_REASON])
@@ -318,7 +318,7 @@ describe('ExpireAgentRunStateAction companion jobs', function (): void {
 
         expect($summary['timed_out_waiting_runs'])->toBe(1)
             ->and($summary['failed_runs'])->toBe(1)
-            ->and($waitingRun->fresh()->status)->toBe(AgentRunStatus::Cancelled)
+            ->and($waitingRun->fresh()->status)->toBe(AgentRunStatus::ClosedForInactivity)
             ->and($offlineRun->fresh()->status)->toBe(AgentRunStatus::Failed)
             ->and(CompanionJob::query()->count())->toBe(0);
     });
@@ -349,7 +349,7 @@ describe('ExpireAgentRunStateAction companion jobs', function (): void {
 
         $freshJob = $job->fresh();
 
-        expect($run->fresh()->status)->toBe(AgentRunStatus::Cancelled)
+        expect($run->fresh()->status)->toBe(AgentRunStatus::ClosedForInactivity)
             ->and($freshJob->status)->toBe(CompanionJobStatus::Completed)
             ->and($freshJob->result)->toBe(['agent_run_id' => $run->id, 'status' => 'completed'])
             ->and($freshJob->completed_at?->equalTo($completedAt))->toBeTrue();

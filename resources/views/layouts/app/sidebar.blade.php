@@ -78,10 +78,21 @@
                 {{ __('Ask') }}
             </flux:sidebar.item>
 
+            @php
+                $waitingRunsCount = auth()->user() !== null
+                    ? $project->agentRuns()
+                        ->ownedBy(auth()->user())
+                        ->where('status', \App\Enums\AgentRunStatus::WaitingForUser)
+                        ->count()
+                    : 0;
+            @endphp
+
             <flux:sidebar.item
                 icon="play-circle"
                 :href="route('project.runs', ['project' => $project])"
                 :current="request()->routeIs('project.runs')"
+                :badge="$waitingRunsCount > 0 ? (string) $waitingRunsCount : null"
+                :badge-color="$waitingRunsCount > 0 ? 'indigo' : null"
                 wire:navigate
             >
                 {{ __('Runs') }}

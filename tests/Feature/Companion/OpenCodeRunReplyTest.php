@@ -142,6 +142,7 @@ describe('OpenCode', function (): void {
         'completed' => [AgentRunStatus::Completed],
         'failed' => [AgentRunStatus::Failed],
         'cancelled' => [AgentRunStatus::Cancelled],
+        'closed for inactivity' => [AgentRunStatus::ClosedForInactivity],
     ]);
 
     it('includes mode_id in the companion replies payload and returns null for plain replies', function (): void {

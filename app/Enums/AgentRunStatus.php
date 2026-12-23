@@ -11,6 +11,7 @@ enum AgentRunStatus: string
     case Completed = 'completed';
     case Failed = 'failed';
     case Cancelled = 'cancelled';
+    case ClosedForInactivity = 'closed_for_inactivity';
 
     /**
      * @return list<self>
@@ -53,6 +54,7 @@ enum AgentRunStatus: string
             self::Completed => 'Completed',
             self::Failed => 'Failed',
             self::Cancelled => 'Cancelled',
+            self::ClosedForInactivity => 'Closed for inactivity',
         };
     }
 
@@ -66,6 +68,7 @@ enum AgentRunStatus: string
             self::Completed => 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
             self::Failed => 'border-red-200 bg-danger-tint text-danger dark:border-red-900 dark:bg-red-950/60 dark:text-red-300',
             self::Cancelled => 'border-zinc-200 bg-zinc-100 text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400',
+            self::ClosedForInactivity => 'border-orange-200 bg-orange-50 text-orange-800 dark:border-orange-900 dark:bg-orange-950/60 dark:text-orange-300',
         };
     }
 
@@ -79,6 +82,7 @@ enum AgentRunStatus: string
             self::Completed => 'bg-emerald-500',
             self::Failed => 'bg-red-500',
             self::Cancelled => 'bg-zinc-400',
+            self::ClosedForInactivity => 'bg-orange-500',
         };
     }
 }

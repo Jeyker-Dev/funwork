@@ -440,3 +440,57 @@ it('adds aria-controls to the run detail view tabs pointing to their panels', fu
 
     expect($diffXpath->query('//*[@id="'.$diffControls.'"]')->length)->toBe(1);
 });
+
+it('shows closed for inactivity runs in the summary count and filters them by chip', function (): void {
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $device = CompanionDevice::factory()->for($owner)->create();
+
+    $inactiveTask = Task::factory()->for($project)->create(['title' => 'Timed out run']);
+    $completedTask = Task::factory()->for($project)->create(['title' => 'Finished run']);
+
+    AgentRun::factory()->for($owner)->for($device)->for($project)->for($inactiveTask)->create([
+        'status' => AgentRunStatus::ClosedForInactivity,
+        'stop_reason' => AgentRun::WAITING_TIMEOUT_STOP_REASON,
+        'started_at' => now()->subMinutes(40),
+        'finished_at' => now()->subMinutes(10),
+    ]);
+    AgentRun::factory()->for($owner)->for($device)->for($project)->for($completedTask)->completed()->create();
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.runs.index', ['project' => $project])
+        ->assertOk()
+        ->assertSeeHtml('data-status-chip="'.AgentRunStatus::ClosedForInactivity->value.'"')
+        ->assertSee(AgentRunStatus::ClosedForInactivity->label())
+        ->assertSee('1 completed · 1 closed for inactivity')
+        ->call('selectStatus', AgentRunStatus::ClosedForInactivity->value)
+        ->assertSee('Timed out run')
+        ->assertDontSee('Finished run');
+});
+
+it('shows the waiting for user runs count badge on the Runs sidebar item', function (): void {
+    $owner = User::factory()->create();
+    $otherUser = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $otherProject = Project::factory()->for($owner, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+    $otherTask = Task::factory()->for($otherProject)->create();
+    $device = CompanionDevice::factory()->for($owner)->create();
+
+    AgentRun::factory()->count(2)->for($owner)->for($device)->for($project)->for($task)->waitingForUser()->create();
+    AgentRun::factory()->for($owner)->for($device)->for($project)->for($task)->running()->create();
+    AgentRun::factory()->for($otherUser)->for($device)->for($project)->for($task)->waitingForUser()->create();
+    AgentRun::factory()->for($owner)->for($device)->for($otherProject)->for($otherTask)->waitingForUser()->create();
+
+    $response = $this->actingAs($owner)
+        ->get(route('project.runs', $project))
+        ->assertSuccessful();
+
+    $dom = new DOMDocument;
+    @$dom->loadHTML($response->getContent());
+    $xpath = new DOMXPath($dom);
+
+    $badge = $xpath->query('//a[@data-flux-sidebar-item and contains(., "Runs")]//*[@data-flux-navlist-badge]')->item(0);
+    expect($badge)->not->toBeNull()
+        ->and(trim((string) $badge?->textContent))->toBe('2');
+});

@@ -16,6 +16,10 @@ class AgentRunPresenter
 {
     private const string DEFAULT_TOOL_KIND = 'execute';
 
+    private const int LONG_MESSAGE_CHAR_LIMIT = 800;
+
+    private const int LONG_MESSAGE_LINE_LIMIT = 12;
+
     /**
      * @var list<string>
      */
@@ -107,6 +111,7 @@ class AgentRunPresenter
      *     totalTokens: ?int,
      *     timeline: list<array<string, mixed>>,
      *     resolvedCommands: list<array<string, mixed>>,
+     *     resolvedCommandsCount: int,
      *     resolvedCommandsAllSucceeded: bool,
      *     pendingPermissions: list<AgentRunPermission>,
      *     plan: array{
@@ -227,17 +232,22 @@ class AgentRunPresenter
 
         foreach ($timeline as $index => $entry) {
             if ($entry['type'] === 'message') {
-                $timeline[$index]['text'] = AiReplyFormatter::stripLocalFileLinks($entry['text']);
+                $cleanText = AiReplyFormatter::stripLocalFileLinks($entry['text']);
+                $timeline[$index]['text'] = $cleanText;
+                $timeline[$index]['isLong'] = mb_strlen($cleanText) > self::LONG_MESSAGE_CHAR_LIMIT
+                    || substr_count($cleanText, "\n") >= self::LONG_MESSAGE_LINE_LIMIT;
             }
         }
 
         [$visibleTimeline, $resolvedCommands, $resolvedCommandsAllSucceeded] = $this->partitionResolvedCommands($timeline);
+        $resolvedCommandsCount = count($resolvedCommands);
 
         return [
             'sessionTitle' => $sessionTitle,
             'totalTokens' => $this->totalTokens($usage),
             'timeline' => $visibleTimeline,
-            'resolvedCommands' => $resolvedCommands,
+            'resolvedCommands' => $this->groupResolvedCommands($resolvedCommands),
+            'resolvedCommandsCount' => $resolvedCommandsCount,
             'resolvedCommandsAllSucceeded' => $resolvedCommandsAllSucceeded,
             'pendingPermissions' => $pendingPermissions,
             'plan' => $this->presentPlan($run),
@@ -274,6 +284,32 @@ class AgentRunPresenter
         }
 
         return [$visibleTimeline, $resolvedCommands, $allSucceeded];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $resolvedCommands
+     * @return list<array<string, mixed>>
+     */
+    private function groupResolvedCommands(array $resolvedCommands): array
+    {
+        $grouped = [];
+        $indexes = [];
+
+        foreach ($resolvedCommands as $command) {
+            $groupKey = ($command['title'] ?? '')."\0".($command['statusKey'] ?? '');
+
+            if (isset($indexes[$groupKey])) {
+                $grouped[$indexes[$groupKey]]['count']++;
+
+                continue;
+            }
+
+            $indexes[$groupKey] = count($grouped);
+            $command['count'] = 1;
+            $grouped[] = $command;
+        }
+
+        return $grouped;
     }
 
     /**

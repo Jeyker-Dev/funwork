@@ -110,6 +110,7 @@ describe('WaitingForUser', function (): void {
         'completed' => [AgentRunStatus::Completed],
         'failed' => [AgentRunStatus::Failed],
         'cancelled' => [AgentRunStatus::Cancelled],
+        'closed for inactivity' => [AgentRunStatus::ClosedForInactivity],
     ]);
 
     it('stores an undelivered reply on a WaitingForUser run without changing status and validates in StoreAgentRunReplyRequest', function (): void {
@@ -217,10 +218,15 @@ describe('WaitingForUser', function (): void {
             ]);
     });
 
-    it('cancels a waiting run older than 30 minutes via expiry and keeps a run waiting less than 30 minutes', function (): void {
+    it('closes a waiting run older than 30 minutes as ClosedForInactivity via expiry and keeps a run waiting less than 30 minutes', function (): void {
         $this->freezeSecond();
 
-        expect(config('companion.waiting_timeout_minutes'))->toBe(30);
+        expect(config('companion.waiting_timeout_minutes'))->toBe(30)
+            ->and(AgentRunStatus::ClosedForInactivity->value)->toBe('closed_for_inactivity')
+            ->and(AgentRunStatus::ClosedForInactivity->label())->toBe('Closed for inactivity')
+            ->and(AgentRunStatus::ClosedForInactivity->isActive())->toBeFalse()
+            ->and(AgentRunStatus::ClosedForInactivity->isTerminal())->toBeTrue()
+            ->and(in_array(AgentRunStatus::ClosedForInactivity, AgentRunStatus::activeCases(), true))->toBeFalse();
 
         $owner = User::factory()->create();
         $project = Project::factory()->for($owner, 'owner')->create();
@@ -241,7 +247,7 @@ describe('WaitingForUser', function (): void {
         $freshExpired = $expiredWaitingRun->fresh();
         $freshRecent = $freshWaitingRun->fresh();
 
-        expect($freshExpired->status)->toBe(AgentRunStatus::Cancelled)
+        expect($freshExpired->status)->toBe(AgentRunStatus::ClosedForInactivity)
             ->and($freshExpired->stop_reason)->toBe('waiting_timeout')
             ->and($freshExpired->finished_at?->equalTo(now()))->toBeTrue()
             ->and($freshExpired->waiting_since)->toBeNull()

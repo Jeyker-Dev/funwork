@@ -85,6 +85,7 @@ describe('WaitingForUser', function (): void {
             AgentRunStatus::Completed,
             AgentRunStatus::Failed,
             AgentRunStatus::Cancelled,
+            AgentRunStatus::ClosedForInactivity,
         ] as $nonWaitingStatus) {
             $run = AgentRun::factory()->for($owner)->for($device)->for($project)->for($task)->create([
                 'status' => $nonWaitingStatus,
@@ -187,6 +188,7 @@ describe('WaitingForUser', function (): void {
             AgentRunStatus::Completed,
             AgentRunStatus::Failed,
             AgentRunStatus::Cancelled,
+            AgentRunStatus::ClosedForInactivity,
         ] as $nonWaitingStatus) {
             $nonWaitingRun = AgentRun::factory()->for($owner)->for($device)->for($project)->for($task)->create([
                 'agent' => AgentKind::OpenCode,
@@ -220,5 +222,30 @@ describe('WaitingForUser', function (): void {
             ->and($reply->mode_id)->toBe('build')
             ->and($reply->user_id)->toBe($owner->id)
             ->and($reply->delivered_at)->toBeNull();
+    });
+
+    it('shows the waiting for user runs count on the task board card only when waiting runs exist for the user', function (): void {
+        $owner = User::factory()->create();
+        $otherUser = User::factory()->create();
+        $project = Project::factory()->for($owner, 'owner')->create();
+        $waitingTask = Task::factory()->for($project)->create(['title' => 'Needs reply']);
+        $runningTask = Task::factory()->for($project)->create(['title' => 'Still running']);
+        $device = CompanionDevice::factory()->for($owner)->create();
+
+        AgentRun::factory()->count(2)->for($owner)->for($device)->for($project)->for($waitingTask)->waitingForUser()->create();
+        AgentRun::factory()->for($otherUser)->for($device)->for($project)->for($waitingTask)->waitingForUser()->create();
+        AgentRun::factory()->for($owner)->for($device)->for($project)->for($runningTask)->running()->create();
+
+        $component = Livewire::actingAs($owner)
+            ->test('projects.tasks.task-board', ['project' => $project])
+            ->assertOk();
+
+        $dom = new DOMDocument;
+        @$dom->loadHTML('<?xml encoding="UTF-8">'.$component->html());
+        $xpath = new DOMXPath($dom);
+
+        $waitingBadges = $xpath->query('//*[@data-test="task-waiting-runs-count"]');
+        expect($waitingBadges->length)->toBe(1)
+            ->and(trim((string) $waitingBadges->item(0)?->textContent))->toBe('2');
     });
 });

@@ -320,3 +320,91 @@ it('shows no resolved commands line on the run view when no commands are reporte
         ->assertDontSee('0 commands')
         ->assertDontSee('0 command');
 });
+
+it('groups repeated resolved commands with a repeat count while keeping total command count in the summary', function (): void {
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+    $device = CompanionDevice::factory()->for($owner)->create();
+    $run = AgentRun::factory()->for($owner)->for($device)->for($project)->for($task)->completed()->create();
+
+    foreach (range(1, 3) as $seq) {
+        AgentRunEvent::factory()->for($run)->create([
+            'sequence' => $seq,
+            'type' => 'tool_call',
+            'payload' => ['toolCallId' => 'cmd-'.$seq, 'kind' => 'execute', 'title' => 'git status -sb', 'status' => 'completed'],
+        ]);
+    }
+    AgentRunEvent::factory()->for($run)->create([
+        'sequence' => 4,
+        'type' => 'tool_call',
+        'payload' => ['toolCallId' => 'cmd-4', 'kind' => 'execute', 'title' => 'php artisan test', 'status' => 'completed'],
+    ]);
+    AgentRunEvent::factory()->for($run)->create([
+        'sequence' => 5,
+        'type' => 'tool_call',
+        'payload' => ['toolCallId' => 'cmd-5', 'kind' => 'execute', 'title' => 'git status -sb', 'status' => 'failed'],
+    ]);
+
+    $component = Livewire::actingAs($owner)
+        ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $run])
+        ->assertOk()
+        ->assertSee('5 commands');
+
+    $dom = new DOMDocument;
+    @$dom->loadHTML('<?xml encoding="UTF-8">'.$component->html());
+    $xpath = new DOMXPath($dom);
+
+    $rows = $xpath->query('//details[@data-test="resolved-commands"]//li');
+    expect($rows->length)->toBe(3);
+
+    $repeatBadge = $xpath->query('.//*[@data-test="resolved-command-repeat-count"]', $rows->item(0));
+    expect($repeatBadge->length)->toBe(1)
+        ->and(trim((string) $repeatBadge->item(0)?->textContent))->toBe('×3');
+
+    $singleBadge = $xpath->query('.//*[@data-test="resolved-command-repeat-count"]', $rows->item(1));
+    expect($singleBadge->length)->toBe(0);
+});
+
+it('renders a Show more toggle only for long agent messages', function (): void {
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+    $device = CompanionDevice::factory()->for($owner)->create();
+    $run = AgentRun::factory()->for($owner)->for($device)->for($project)->for($task)->completed()->create();
+
+    AgentRunEvent::factory()->for($run)->create([
+        'sequence' => 1,
+        'type' => 'message',
+        'payload' => ['text' => 'Short summary.'],
+    ]);
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $run])
+        ->assertOk()
+        ->assertSee('Short summary.')
+        ->assertDontSeeHtml('data-test="toggle-long-message"');
+
+    AgentRunEvent::factory()->for($run)->create([
+        'sequence' => 2,
+        'type' => 'tool_call',
+        'payload' => ['toolCallId' => 'cmd-sep', 'kind' => 'execute', 'title' => 'php artisan test', 'status' => 'completed'],
+    ]);
+    AgentRunEvent::factory()->for($run)->create([
+        'sequence' => 3,
+        'type' => 'message',
+        'payload' => ['text' => str_repeat("Log line output from test runner.\n", 20)],
+    ]);
+
+    $component = Livewire::actingAs($owner)
+        ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $run])
+        ->assertOk()
+        ->assertSeeHtml('data-test="toggle-long-message"')
+        ->assertSee('Show more');
+
+    $dom = new DOMDocument;
+    @$dom->loadHTML('<?xml encoding="UTF-8">'.$component->html());
+    $xpath = new DOMXPath($dom);
+
+    expect($xpath->query('//*[@data-test="toggle-long-message"]')->length)->toBe(1);
+});

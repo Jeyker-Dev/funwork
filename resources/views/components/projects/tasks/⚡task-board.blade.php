@@ -1,15 +1,18 @@
 <?php
 
 use App\Actions\Tasks\MoveTaskAction;
+use App\Enums\AgentRunStatus;
 use App\Enums\AreaColor;
 use App\Enums\TaskStatus;
 use App\Exceptions\BusinessRuleException;
 use App\Models\Project;
 use App\Models\Task;
+use App\Models\User;
 use App\Support\DateHelper;
 use App\Support\QueryHelper;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -169,8 +172,17 @@ new class extends Component {
 
     public function with(): array
     {
+        $user = Auth::user();
         $query = Task::query()
             ->with('area')
+            ->when(
+                $user instanceof User,
+                fn (Builder $taskQuery): Builder => $taskQuery->withCount([
+                    'agentRuns as waiting_runs_count' => fn (Builder $runQuery): Builder => $runQuery
+                        ->ownedBy($user)
+                        ->where('status', AgentRunStatus::WaitingForUser),
+                ]),
+            )
             ->where('project_id', $this->projectId)
             ->orderBy('position')
             ->orderBy('id');

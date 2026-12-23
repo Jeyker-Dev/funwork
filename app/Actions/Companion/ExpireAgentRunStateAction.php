@@ -83,7 +83,7 @@ class ExpireAgentRunStateAction
                     ->whereIn('id', $timedOutWaitingRunIds)
                     ->where('status', AgentRunStatus::WaitingForUser)
                     ->update([
-                        'status' => AgentRunStatus::Cancelled,
+                        'status' => AgentRunStatus::ClosedForInactivity,
                         'stop_reason' => AgentRun::WAITING_TIMEOUT_STOP_REASON,
                         'waiting_since' => null,
                         'finished_at' => $now,

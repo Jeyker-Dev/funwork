@@ -26,4 +26,9 @@ class AgentRunPolicy
     {
         return $agentRun->user_id === $user->id;
     }
+
+    public function finish(User $user, AgentRun $agentRun): bool
+    {
+        return $agentRun->user_id === $user->id;
+    }
 }
