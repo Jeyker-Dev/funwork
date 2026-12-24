@@ -231,7 +231,7 @@ class extends Component
                     {{ __('No runs yet') }}
                 </h2>
                 <p class="text-sm text-ink-muted">
-                    {{ __('Runs start from a task. Discuss a task in Ask, then start a run with the brief you confirm.') }}
+                    {{ __('Runs start from a task. Discuss a task in Ask, then start a run from its confirmed plan.') }}
                 </p>
             </div>
 

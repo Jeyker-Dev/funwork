@@ -357,7 +357,7 @@ it('shows empty state when project has no runs and no-results state when filters
         ->test('pages::projects.runs.index', ['project' => $project])
         ->assertOk()
         ->assertSee('No runs yet')
-        ->assertSee('Runs start from a task. Discuss a task in Ask, then start a run with the brief you confirm.')
+        ->assertSee('Runs start from a task. Discuss a task in Ask, then start a run from its confirmed plan.')
         ->assertSee('Go to Tasks')
         ->assertSee(route('project.tasks', $project))
         ->assertDontSee('No runs match this filter.');
