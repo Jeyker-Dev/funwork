@@ -28,6 +28,14 @@ class TaskFactory extends Factory
             'due_date' => fake()->date(),
             'project_id' => Project::factory(),
             'position' => fake()->numberBetween(1, 10),
+            'plan_confirmed_at' => now(),
         ];
+    }
+
+    public function planNotConfirmed(): static
+    {
+        return $this->state(fn (): array => [
+            'plan_confirmed_at' => null,
+        ]);
     }
 }

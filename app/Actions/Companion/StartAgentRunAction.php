@@ -17,6 +17,7 @@ use App\Exceptions\Companion\DeviceAlreadyHasActiveRunException;
 use App\Exceptions\Companion\ProjectNotLinkedToDeviceException;
 use App\Exceptions\RunBriefs\RunBriefNotConfirmedException;
 use App\Exceptions\RunBriefs\RunBriefTaskMismatchException;
+use App\Exceptions\Tasks\TaskPlanNotConfirmedException;
 use App\Models\AgentRun;
 use App\Models\CompanionDevice;
 use App\Models\CompanionJob;
@@ -53,6 +54,10 @@ class StartAgentRunAction
             if ($runBrief->task_id !== $task->id) {
                 throw RunBriefTaskMismatchException::make();
             }
+        }
+
+        if (! $task->hasConfirmedPlan()) {
+            throw TaskPlanNotConfirmedException::make();
         }
 
         $task->loadMissing('project');

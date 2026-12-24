@@ -150,6 +150,10 @@ class ApplyAskPlanBlockAction
                 'plan_warning' => null,
                 'plan_changes' => $planChanges,
             ]);
+
+            if ($applied !== []) {
+                $task->invalidatePlanConfirmation();
+            }
         });
     }
 

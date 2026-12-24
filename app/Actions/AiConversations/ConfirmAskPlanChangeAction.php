@@ -48,6 +48,8 @@ class ConfirmAskPlanChangeAction
             unset($pending[$matchedIndex]);
             $remainingPending = array_values($pending);
 
+            $task->invalidatePlanConfirmation();
+
             $applied = $lockedMessage->isPlanChangeUndone() ? [] : $lockedMessage->appliedPlanChanges();
             $proposedStatus = TaskStepStatus::tryFrom((string) ($matchedEntry['proposed_status'] ?? ''));
 

@@ -29,6 +29,7 @@ use Illuminate\Support\Str;
     'due_date',
     'priority',
     'area_id',
+    'plan_confirmed_at',
 ])]
 class Task extends Model
 {
@@ -61,6 +62,7 @@ class Task extends Model
             'due_date' => 'datetime',
             'completed_at' => 'datetime',
             'status_changed_at' => 'datetime',
+            'plan_confirmed_at' => 'datetime',
             'status' => TaskStatus::class,
             'priority' => TaskPriority::class,
         ];
@@ -207,6 +209,29 @@ class Task extends Model
         $this->update([
             'title' => $title,
         ]);
+    }
+
+    public function confirmPlan(): void
+    {
+        $this->update([
+            'plan_confirmed_at' => now(),
+        ]);
+    }
+
+    public function invalidatePlanConfirmation(): void
+    {
+        if ($this->plan_confirmed_at === null) {
+            return;
+        }
+
+        $this->update([
+            'plan_confirmed_at' => null,
+        ]);
+    }
+
+    public function hasConfirmedPlan(): bool
+    {
+        return $this->plan_confirmed_at !== null;
     }
 
     protected function descriptionHtml(): Attribute

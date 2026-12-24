@@ -38,6 +38,10 @@ class UndoAskPlanChangesAction
                 return $lockedMessage;
             }
 
+            if ($applied !== []) {
+                $task->invalidatePlanConfirmation();
+            }
+
             foreach (array_reverse($applied) as $change) {
                 $stepId = (int) ($change['step_id'] ?? 0);
 
