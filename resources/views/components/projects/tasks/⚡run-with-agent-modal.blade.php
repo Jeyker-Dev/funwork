@@ -5,11 +5,8 @@ use App\Enums\AgentAuthStatus;
 use App\Enums\AgentKind;
 use App\Enums\CompanionAgentCli;
 use App\Exceptions\BusinessRuleException;
-use App\Exceptions\RunBriefs\RunBriefNotConfirmedException;
-use App\Exceptions\RunBriefs\RunBriefTaskMismatchException;
 use App\Models\CompanionDevice;
 use App\Models\Project;
-use App\Models\RunBrief;
 use App\Models\Task;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Collection;
@@ -28,9 +25,6 @@ new class extends Component
     public int $taskId;
 
     #[Locked]
-    public ?int $runBriefId = null;
-
-    #[Locked]
     public ?int $conversationId = null;
 
     public ?int $deviceId = null;
@@ -40,7 +34,6 @@ new class extends Component
     public function mount(
         Project $project,
         Task $task,
-        ?int $runBriefId = null,
         ?int $conversationId = null,
     ): void {
         $this->authorize('view', $project);
@@ -50,14 +43,8 @@ new class extends Component
             abort(404);
         }
 
-        if ($runBriefId !== null) {
-            $brief = RunBrief::query()->with('conversation')->findOrFail($runBriefId);
-            $this->authorize('view', $brief->conversation);
-        }
-
         $this->projectId = $project->id;
         $this->taskId = $task->id;
-        $this->runBriefId = $runBriefId;
         $this->conversationId = $conversationId;
         $this->agent = $this->resolveInitialAgent()->value;
         $this->deviceId = $this->readyDevices->first()?->id;
@@ -156,26 +143,8 @@ new class extends Component
     }
 
     #[Computed]
-    public function runBrief(): ?RunBrief
-    {
-        if ($this->runBriefId === null) {
-            return null;
-        }
-
-        return RunBrief::query()
-            ->with('conversation')
-            ->find($this->runBriefId);
-    }
-
-    #[Computed]
     public function promptPreview(): string
     {
-        $runBrief = $this->runBrief;
-
-        if ($runBrief instanceof RunBrief) {
-            return trim((string) $runBrief->content);
-        }
-
         $task = $this->task;
         $title = trim($task->title);
         $description = trim((string) $task->description);
@@ -195,26 +164,6 @@ new class extends Component
         $task = $this->task;
         $this->authorize('view', $project);
         $this->authorize('view', $task);
-
-        $runBrief = null;
-
-        if ($this->runBriefId !== null) {
-            $runBrief = RunBrief::query()->with('conversation')->find($this->runBriefId);
-
-            if (! $runBrief instanceof RunBrief) {
-                $this->addError('runBrief', __('The selected brief is no longer available.'));
-
-                return;
-            }
-
-            $this->authorize('view', $runBrief->conversation);
-
-            if ($this->conversationId !== null && $runBrief->ai_conversation_id !== $this->conversationId) {
-                $this->addError('runBrief', __('The selected brief belongs to another conversation.'));
-
-                return;
-            }
-        }
 
         if ($this->deviceId === null) {
             $this->addError('deviceId', __('Select a ready computer first.'));
@@ -239,11 +188,7 @@ new class extends Component
         }
 
         try {
-            $run = $startAgentRun(Auth::user(), $task, $device, $agentKind, $runBrief);
-        } catch (RunBriefNotConfirmedException|RunBriefTaskMismatchException $exception) {
-            $this->addError('runBrief', $exception->getMessage());
-
-            return;
+            $run = $startAgentRun(Auth::user(), $task, $device, $agentKind);
         } catch (BusinessRuleException $exception) {
             $this->addError('deviceId', $exception->getMessage());
 
@@ -395,7 +340,7 @@ new class extends Component
 
                     <div class="space-y-1.5 min-w-0">
                         <span class="block text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                            {{ $this->runBrief instanceof \App\Models\RunBrief ? __('Confirmed brief') : __('Prompt instructions') }}
+                            {{ __('Prompt instructions') }}
                         </span>
                         <div class="rounded-xl border border-ghost bg-surface-low/60 dark:bg-surface-low px-3.5 py-3 text-sm text-ink whitespace-pre-wrap break-words max-h-40 overflow-y-auto">{{ $this->promptPreview }}</div>
                     </div>
@@ -408,8 +353,6 @@ new class extends Component
                     </div>
                 </div>
             @endif
-
-            <flux:error name="runBrief" />
         </div>
 
         <div class="px-6 py-4 bg-surface-low/70 dark:bg-surface-low border-t border-ghost flex items-center justify-end gap-2">
