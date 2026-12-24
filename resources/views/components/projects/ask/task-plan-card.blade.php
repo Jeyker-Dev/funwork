@@ -24,13 +24,30 @@
             </h2>
         </div>
 
-        <a
+        <div class="flex items-center gap-2 min-w-0">
+            @if ($task->hasConfirmedPlan())
+                <span data-test="ask-task-plan-confirmed" class="px-2 py-0.5 rounded-full text-xs font-medium bg-surface-high text-ink-muted">
+                    {{ __('Plan confirmed') }}
+                </span>
+                <flux:modal.trigger :name="'run-with-agent-'.$task->id">
+                    <flux:button size="sm" variant="primary" data-test="ask-start-run">
+                        {{ __('Start run') }}
+                    </flux:button>
+                </flux:modal.trigger>
+            @elseif ($steps->isNotEmpty())
+                <flux:button size="sm" variant="primary" wire:click="confirmTaskPlan" data-test="ask-confirm-plan">
+                    {{ __('Confirm plan') }}
+                </flux:button>
+            @endif
+
+            <a
             href="{{ route('project.tasks', ['project' => $project, 'task' => $task->id]) }}"
             wire:navigate
             class="inline-flex items-center gap-1 py-1 max-md:min-h-11 text-xs font-medium text-accent-content hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
             <span>{{ __('Open task') }}</span>
         </a>
+        </div>
     </div>
 
     <div class="space-y-2 min-w-0">

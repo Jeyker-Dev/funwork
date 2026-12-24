@@ -14,6 +14,7 @@ use App\Actions\AiConversations\SendAiMessageAction;
 use App\Actions\AiConversations\StartAiConversationAction;
 use App\Actions\AiConversations\SwitchAiConversationSourceAction;
 use App\Actions\AiConversations\UndoAskPlanChangesAction;
+use App\Actions\Tasks\ConfirmTaskPlanAction;
 use App\Actions\Companion\DecideAskPermissionAction;
 use App\Actions\Companion\EnsureDeviceReadyForProjectAction;
 use App\Actions\RunBriefs\ConfirmRunBriefAction;
@@ -500,7 +501,7 @@ class extends Component
 
         $conversation = AiConversation::query()
             ->with([
-                'task:id,project_id,title,description,status',
+                'task:id,project_id,title,description,status,plan_confirmed_at',
                 'task.steps:id,task_id,title,position,status,completed_by_run_id',
             ])
             ->where('user_id', Auth::id())
@@ -1063,6 +1064,22 @@ class extends Component
     public function denyPermission(int $permissionId, DecideAskPermissionAction $decidePermission): void
     {
         $this->decideAskPermission($permissionId, false, $decidePermission);
+    }
+
+    public function confirmTaskPlan(ConfirmTaskPlanAction $confirmTaskPlan): void
+    {
+        $this->resetErrorBag('plan');
+
+        if ($this->linkedTask === null) {
+            return;
+        }
+
+        try {
+            $confirmTaskPlan($this->linkedTask, Auth::user());
+            $this->clearComputedCaches();
+        } catch (BusinessRuleException $exception) {
+            $this->addError('plan', $exception->getMessage());
+        }
     }
 
     public function undoPlanChanges(int $messageId, UndoAskPlanChangesAction $undoPlanChanges): void
@@ -2236,16 +2253,13 @@ class extends Component
     @if (
         $this->activeConversation !== null
         && $this->linkedTask !== null
-        && $this->activeRunBrief instanceof \App\Models\RunBrief
-        && $this->activeRunBrief->status->isConfirmed()
-        && $this->activeRunBrief->task_id === $this->linkedTask->id
+        && $this->linkedTask->hasConfirmedPlan()
     )
         <livewire:projects.tasks.run-with-agent-modal
             :project="$this->project"
             :task="$this->linkedTask"
-            :run-brief-id="$this->activeRunBrief->id"
             :conversation-id="$this->activeConversation->id"
-            :key="'run-with-agent-'.$this->linkedTask->id.'-'.$this->activeRunBrief->id"
+            :key="'run-with-agent-'.$this->linkedTask->id"
         />
     @endif
 </div>

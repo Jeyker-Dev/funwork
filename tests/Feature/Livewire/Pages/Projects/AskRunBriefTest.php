@@ -133,7 +133,7 @@ test('failed draft generation shows an error state and does not render as a read
 test('confirmed brief in ask shows Start run and renders picker with brief preview, while draft brief does not', function () {
     $owner = User::factory()->create();
     $project = Project::factory()->create(['owner_id' => $owner->id]);
-    $task = Task::factory()->create([
+    $task = Task::factory()->planNotConfirmed()->create([
         'project_id' => $project->id,
         'title' => 'Ship Execution Briefs',
         'description' => 'Raw task description that should not replace the brief preview.',
@@ -177,8 +177,10 @@ test('confirmed brief in ask shows Start run and renders picker with brief previ
         'content' => 'Confirmed brief instructions for agent.',
     ]);
 
+    $task->confirmPlan();
+
     Livewire::actingAs($owner)
-        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation->fresh()])
         ->assertSeeHtml('data-test="ask-start-run-button"')
         ->assertSee('Start run')
         ->assertSeeLivewire('projects.tasks.run-with-agent-modal');
