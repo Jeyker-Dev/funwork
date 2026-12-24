@@ -202,6 +202,13 @@ class Task extends Model
         ]);
     }
 
+    public function updateTitle(string $title): void
+    {
+        $this->update([
+            'title' => $title,
+        ]);
+    }
+
     protected function descriptionHtml(): Attribute
     {
         return Attribute::make(

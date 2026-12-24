@@ -22,6 +22,7 @@ use App\Mcp\Tools\ReadNotebookTool;
 use App\Mcp\Tools\UpdateDecisionTool;
 use App\Mcp\Tools\UpdateTaskDescriptionTool;
 use App\Mcp\Tools\UpdateTaskStatusTool;
+use App\Mcp\Tools\UpdateTaskTitleTool;
 use Laravel\Mcp\Server;
 use Laravel\Mcp\Server\Attributes\Instructions;
 use Laravel\Mcp\Server\Attributes\Name;
@@ -49,6 +50,7 @@ class KeystoneServer extends Server
         GetTaskTool::class,
         UpdateTaskStatusTool::class,
         UpdateTaskDescriptionTool::class,
+        UpdateTaskTitleTool::class,
         AddTaskTool::class,
         AddTasksTool::class,
         AddInboxItemTool::class,
