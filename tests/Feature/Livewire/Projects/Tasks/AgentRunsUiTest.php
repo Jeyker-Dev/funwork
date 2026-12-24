@@ -137,7 +137,7 @@ it('shows an empty state in the task panel when the user has no runs for the tas
         ->test('projects.tasks.task-detail-panel', ['project' => $project, 'taskId' => $task->id])
         ->assertOk()
         ->assertSee('Agent runs')
-        ->assertSee('No runs yet. Start one from a confirmed brief in Ask.')
+        ->assertSee('No runs yet. Start one from a confirmed plan in Ask.')
         ->assertDontSee('keystone/run-other-user')
         ->assertDontSee('View all runs');
 });

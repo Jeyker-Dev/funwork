@@ -595,7 +595,7 @@ new class extends Component
 
                     @if($visibleRuns->isEmpty())
                         <p class="text-sm text-ink-subtle">
-                            {{ __('No runs yet. Start one from a confirmed brief in Ask.') }}
+                            {{ __('No runs yet. Start one from a confirmed plan in Ask.') }}
                         </p>
                     @else
                         <div class="space-y-1.5">

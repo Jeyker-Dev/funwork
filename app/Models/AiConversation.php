@@ -61,11 +61,6 @@ class AiConversation extends Model
         return $this->hasMany(AiMessage::class, 'ai_conversation_id')->orderBy('id');
     }
 
-    public function runBriefs(): HasMany
-    {
-        return $this->hasMany(RunBrief::class, 'ai_conversation_id')->orderBy('id');
-    }
-
     public function usesCompanionDevice(): bool
     {
         return $this->companion_device_id !== null;

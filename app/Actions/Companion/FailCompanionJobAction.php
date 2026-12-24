@@ -2,13 +2,11 @@
 
 namespace App\Actions\Companion;
 
-use App\Enums\CompanionJobType;
 use App\Exceptions\Companion\CompanionJobNotCompletableException;
 use App\Exceptions\Companion\CompanionJobNotFoundException;
 use App\Exceptions\Companion\CompanionJobResultTooLargeException;
 use App\Models\CompanionDevice;
 use App\Models\CompanionJob;
-use App\Models\RunBrief;
 use Illuminate\Support\Facades\DB;
 
 class FailCompanionJobAction
@@ -51,21 +49,7 @@ class FailCompanionJobAction
 
             $lockedJob->markFailed($failurePayload);
 
-            if ($lockedJob->type === CompanionJobType::RunBriefDraft) {
-                $this->failRunBriefDraft($lockedJob, $failurePayload['reason'] ?? RunBrief::GENERATION_FAILURE_MESSAGE);
-            }
-
             return $lockedJob->refresh();
         });
-    }
-
-    private function failRunBriefDraft(CompanionJob $job, string $reason): void
-    {
-        $runBrief = RunBrief::query()
-            ->whereKey($job->payload['run_brief_id'] ?? null)
-            ->lockForUpdate()
-            ->first();
-
-        $runBrief?->markFailedIfDraft($reason);
     }
 }

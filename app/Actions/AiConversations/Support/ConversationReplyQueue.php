@@ -10,13 +10,10 @@ use App\Enums\CompanionJobStatus;
 use App\Enums\CompanionJobType;
 use App\Exceptions\Companion\CompanionDeviceOfflineException;
 use App\Jobs\GenerateAiReplyJob;
-use App\Jobs\GenerateRunBriefDraftJob;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
 use App\Models\CompanionDevice;
 use App\Models\CompanionJob;
-use App\Models\RunBrief;
-use App\Models\Task;
 use App\Models\User;
 
 /**
@@ -113,15 +110,6 @@ class ConversationReplyQueue
         if ($assistantMessage->companion_device_id === null) {
             GenerateAiReplyJob::dispatch($assistantMessage);
         }
-    }
-
-    public function dispatchRunBriefDraft(
-        RunBrief $runBrief,
-        AiConversation $conversation,
-        Task $task,
-        int $historyCap,
-    ): void {
-        GenerateRunBriefDraftJob::dispatch($runBrief, $conversation, $task, $historyCap);
     }
 
     private function requireReadyDevice(AiConversation $lockedConversation, User $user): CompanionDevice

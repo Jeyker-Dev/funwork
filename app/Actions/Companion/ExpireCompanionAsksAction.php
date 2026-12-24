@@ -16,10 +16,6 @@ use Illuminate\Support\Facades\DB;
 
 class ExpireCompanionAsksAction
 {
-    public function __construct(
-        private readonly ExpireRunBriefDraftJobsAction $expireRunBriefDraftJobs,
-    ) {}
-
     /**
      * @return array{expired_permissions: int, failed_offline_asks: int, failed_timed_out_asks: int}
      */
@@ -94,11 +90,6 @@ class ExpireCompanionAsksAction
                 $this->expirePermissionsForMessages($timedOutIds->all());
                 $this->failAskJobsForMessages($timedOutIds->all(), AiMessage::TIMEOUT_FAILURE_REASON, $now);
             }
-
-            $this->expireRunBriefDraftJobs->__invoke(
-                $now,
-                $now->copy()->subMinutes(ExpireRunBriefDraftJobsAction::CLAIMED_TIMEOUT_MINUTES),
-            );
 
             return [
                 'expired_permissions' => $expiredPermissions,

@@ -7,7 +7,7 @@ use App\Models\Task;
 use App\Models\TaskStep;
 use App\Models\User;
 
-it('returns the RunBrief snapshot content from formattedPrompt without altering stored citations and steps', function () {
+it('returns the legacy brief snapshot content from formattedPrompt without altering stored citations and steps', function () {
     $user = User::factory()->create();
     $project = Project::factory()->for($user, 'owner')->create();
     $task = Task::factory()->for($project)->create([
@@ -16,7 +16,6 @@ it('returns the RunBrief snapshot content from formattedPrompt without altering 
     ]);
 
     $snapshot = [
-        'run_brief_id' => 42,
         'ai_conversation_id' => 9,
         'content' => 'Confirmed brief execution instructions.',
         'sources' => [101, 102],

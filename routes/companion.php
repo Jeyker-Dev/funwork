@@ -16,7 +16,6 @@ use App\Http\Controllers\Companion\FetchAgentRunRepliesController;
 use App\Http\Controllers\Companion\FetchAskDecisionsController;
 use App\Http\Controllers\Companion\FinishAgentRunController;
 use App\Http\Controllers\Companion\FinishCompanionAskController;
-use App\Http\Controllers\Companion\FinishRunBriefDraftController;
 use App\Http\Controllers\Companion\ListCompanionJobsController;
 use App\Http\Controllers\Companion\MarkAgentRunWaitingController;
 use App\Http\Controllers\Companion\PollCompanionPairingController;
@@ -61,10 +60,6 @@ Route::middleware(AuthenticateCompanionDevice::class)->group(function (): void {
         Route::post('/jobs/{job}/fail', FailCompanionJobController::class)
             ->whereNumber('job')
             ->name('companion.jobs.fail');
-
-        Route::post('/run-briefs/{runBrief}/finish', FinishRunBriefDraftController::class)
-            ->whereNumber('runBrief')
-            ->name('companion.run-briefs.finish');
     });
 
     Route::middleware('throttle:'.AppendAgentRunEventsAction::RATE_LIMITER_NAME)->group(function (): void {

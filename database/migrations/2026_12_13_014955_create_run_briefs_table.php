@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\RunBriefStatus;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -15,7 +14,7 @@ return new class extends Migration
             $table->foreignId('task_id')->constrained('tasks')->cascadeOnDelete();
             $table->longText('content');
             $table->json('sources')->nullable();
-            $table->string('status')->default(RunBriefStatus::Draft->value);
+            $table->string('status')->default('draft');
             $table->text('error')->nullable();
             $table->timestamp('confirmed_at')->nullable();
             $table->timestamps();
