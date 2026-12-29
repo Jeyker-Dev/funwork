@@ -22,7 +22,7 @@ class RunRiskRules
         'data' => ['#^database/migrations/#'],
         'security' => ['#Policy|Middleware|Auth|Token|permission#', '#^config/auth\.php$#'],
         'public_contracts' => ['#^(routes/|app/Http/Requests/Companion/|app/Data/Companion/|app/Mcp/)#'],
-        'concurrency' => ['#Job|Lock|Queue#'],
+        'concurrency' => ['#^app/Jobs/|Job\.php$|Lock|Queue#'],
         'delivery_environment' => ['#^(\.github/|scripts/|compose[^/]*\.ya?ml$|Dockerfile$|composer\.json$|package\.json$)#'],
     ];
 
@@ -77,6 +77,10 @@ class RunRiskRules
      */
     private static function pathCategories(string $path): array
     {
+        if (str_starts_with($path, self::TESTS_PREFIX)) {
+            return [];
+        }
+
         $matched = [];
 
         foreach (self::PATH_PATTERNS as $category => $patterns) {

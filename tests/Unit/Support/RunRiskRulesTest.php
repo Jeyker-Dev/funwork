@@ -74,9 +74,25 @@ it('flags concurrency for job, lock and queue paths', function (string $path) {
 
     expect(RunRiskRules::fromDiff($diff)[PlanRiskCategory::Concurrency->value] ?? [])->toBe([$path]);
 })->with([
-    'job' => ['app/Jobs/SyncX.php'],
+    'job directory' => ['app/Jobs/SyncX.php'],
+    'job class' => ['app/Actions/Sync/RunSyncJob.php'],
     'lock' => ['app/Support/LockManager.php'],
     'queue' => ['app/Support/QueueGate.php'],
+]);
+
+it('does not flag name rules for files under tests', function (string $path) {
+    expect(RunRiskRules::fromDiff(runDiff([$path => ['x']])))->toBe([]);
+})->with([
+    'job test' => ['tests/Feature/Jobs/SyncJobTest.php'],
+    'auth test' => ['tests/Feature/Auth/LoginTest.php'],
+    'migration-like path' => ['tests/database/migrations/x.php'],
+]);
+
+it('does not flag concurrency when Job only names a companion job type or action', function (string $path) {
+    expect(RunRiskRules::fromDiff(runDiff([$path => ['x']])))->not->toHaveKey(PlanRiskCategory::Concurrency->value);
+})->with([
+    'enum' => ['app/Enums/CompanionJobType.php'],
+    'action' => ['app/Actions/Companion/ExpireCompanionJobsAction.php'],
 ]);
 
 it('flags concurrency for a lockForUpdate call in the added lines', function () {
