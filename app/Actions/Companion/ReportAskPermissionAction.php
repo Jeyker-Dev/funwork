@@ -42,6 +42,7 @@ class ReportAskPermissionAction
                 'acp_request_id' => $input->acpRequestId,
                 'title' => $input->title,
                 'kind' => $input->kind,
+                'folder' => $input->folder,
                 'options' => $input->options,
                 'status' => AgentPermissionStatus::Pending,
                 'expires_at' => $now->copy()->addSeconds(AiMessagePermission::DECISION_TIMEOUT_SECONDS),

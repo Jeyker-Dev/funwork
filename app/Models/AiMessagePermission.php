@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'acp_request_id',
     'title',
     'kind',
+    'folder',
     'options',
     'status',
     'chosen_option_id',
@@ -30,6 +31,8 @@ class AiMessagePermission extends Model
     use HasFactory;
 
     public const int DECISION_TIMEOUT_SECONDS = AgentRunPermission::DECISION_TIMEOUT_SECONDS;
+
+    public const int MAX_FOLDER_LENGTH = 1024;
 
     public function aiMessage(): BelongsTo
     {

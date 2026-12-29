@@ -340,3 +340,77 @@ it('delivers cancel_requested on decisions and chunks after cancel, keeps partia
     expect($message->fresh()->status)->toBe(AiMessageStatus::Cancelled)
         ->and($message->fresh()->content)->toBe('Partial answer so far');
 });
+
+function askPermissionPayload(array $overrides = []): array
+{
+    return array_merge([
+        'acp_request_id' => 'tc-folder-'.fake()->unique()->numerify('####'),
+        'title' => 'find . -name "*.php"',
+        'kind' => 'execute',
+        'options' => [
+            ['optionId' => 'allow', 'name' => 'Allow once', 'kind' => 'allow_once'],
+            ['optionId' => 'deny', 'name' => 'Deny', 'kind' => 'reject_once'],
+        ],
+    ], $overrides);
+}
+
+it('stores the folder the command runs in with the ask permission', function () {
+    $owner = User::factory()->create();
+    [, $token, , $message] = setupAskDevice($owner);
+
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->postJson(
+            route('companion.asks.permissions.store', ['message' => $message->id]),
+            askPermissionPayload(['folder' => '/home/dev/Work/keystone']),
+        )
+        ->assertCreated();
+
+    expect(AiMessagePermission::query()->sole()->folder)->toBe('/home/dev/Work/keystone');
+});
+
+it('stores a null folder when an older companion does not send one', function () {
+    $owner = User::factory()->create();
+    [, $token, , $message] = setupAskDevice($owner);
+
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->postJson(
+            route('companion.asks.permissions.store', ['message' => $message->id]),
+            askPermissionPayload(),
+        )
+        ->assertCreated();
+
+    expect(AiMessagePermission::query()->sole()->folder)->toBeNull();
+});
+
+it('does not validate the folder against any repository path', function () {
+    $owner = User::factory()->create();
+    [, $token, , $message] = setupAskDevice($owner);
+
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->postJson(
+            route('companion.asks.permissions.store', ['message' => $message->id]),
+            askPermissionPayload(['folder' => '/home/dev/Work/some-other-repo']),
+        )
+        ->assertCreated();
+
+    expect(AiMessagePermission::query()->sole()->folder)->toBe('/home/dev/Work/some-other-repo');
+});
+
+it('rejects a folder that is not an absolute path', function (string $folder) {
+    $owner = User::factory()->create();
+    [, $token, , $message] = setupAskDevice($owner);
+
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->postJson(
+            route('companion.asks.permissions.store', ['message' => $message->id]),
+            askPermissionPayload(['folder' => $folder]),
+        )
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('folder');
+
+    expect(AiMessagePermission::query()->count())->toBe(0);
+})->with([
+    'relative path' => 'Work/keystone',
+    'parent traversal' => '../keystone',
+    'too long' => '/'.str_repeat('a', AiMessagePermission::MAX_FOLDER_LENGTH),
+]);
