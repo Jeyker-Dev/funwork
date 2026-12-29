@@ -216,10 +216,12 @@ class Task extends Model
         ]);
     }
 
-    public function confirmPlan(): void
+    public function confirmPlan(?PlanRiskCategory $category = null, bool $acknowledged = false): void
     {
         $this->update([
             'plan_confirmed_at' => now(),
+            'plan_risk_category' => $category,
+            'plan_risk_acknowledged_at' => $acknowledged ? now() : null,
         ]);
     }
 
@@ -231,6 +233,7 @@ class Task extends Model
 
         $this->update([
             'plan_confirmed_at' => null,
+            'plan_risk_acknowledged_at' => null,
         ]);
     }
 
