@@ -2,10 +2,12 @@
 
 namespace App\Models;
 
+use App\Actions\Companion\Support\AgentRunCriteriaBlock;
 use App\Actions\Companion\Support\AgentRunPlanBlock;
 use App\Enums\AgentKind;
 use App\Enums\AgentRunStatus;
 use App\Support\DateHelper;
+use App\Support\TaskCriteria;
 use Database\Factories\AgentRunFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -53,6 +55,12 @@ class AgentRun extends Model
     public const int MAX_SESSION_TITLE_LENGTH = 255;
 
     public const int MAX_PLAN_WARNING_LENGTH = 255;
+
+    public const int MAX_CRITERIA = 100;
+
+    public const int MAX_EVIDENCE_PER_CRITERION = 10;
+
+    public const int MAX_EVIDENCE_LENGTH = 300;
 
     public const string OFFLINE_FAILURE_REASON = 'Companion device went offline.';
 
@@ -174,19 +182,20 @@ class AgentRun extends Model
 
     public function formattedPrompt(): string
     {
-        $basePrompt = $this->basePrompt();
+        $prompt = $this->basePrompt();
 
-        if ($this->agent->supportsAcpPlan()) {
-            return $basePrompt;
+        if (! $this->agent->supportsAcpPlan()) {
+            $stepTitles = $this->planStepTitles();
+
+            if ($stepTitles !== []) {
+                $prompt = app(AgentRunPlanBlock::class)->appendToPrompt($prompt, $stepTitles);
+            }
         }
 
-        $stepTitles = $this->planStepTitles();
-
-        if ($stepTitles === []) {
-            return $basePrompt;
-        }
-
-        return app(AgentRunPlanBlock::class)->appendToPrompt($basePrompt, $stepTitles);
+        return app(AgentRunCriteriaBlock::class)->appendToPrompt(
+            $prompt,
+            TaskCriteria::fromMarkdown($this->task?->description),
+        );
     }
 
     private function basePrompt(): string

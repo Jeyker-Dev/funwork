@@ -10,6 +10,8 @@ use App\Exceptions\Companion\AgentRunNotFoundException;
 use App\Models\AgentRun;
 use App\Models\AgentRunPermission;
 use App\Models\CompanionDevice;
+use App\Support\CriteriaCoverage;
+use App\Support\TaskCriteria;
 use Illuminate\Support\Facades\DB;
 
 class FinishAgentRunAction
@@ -53,6 +55,7 @@ class FinishAgentRunAction
                 'diff_stat' => $input->diffStat,
                 'diff' => $truncatedDiff,
                 'failure_reason' => $input->failureReason,
+                'criteria_coverage' => $this->criteriaCoverage($run, $input),
                 'started_at' => $run->started_at ?? $now,
                 'waiting_since' => null,
                 'finished_at' => $now,
@@ -67,6 +70,20 @@ class FinishAgentRunAction
 
             return $run;
         });
+    }
+
+    /**
+     * @return list<array{index: int, text: string, status: string, evidence: list<string>}>|null
+     */
+    private function criteriaCoverage(AgentRun $run, FinishAgentRunData $input): ?array
+    {
+        if ($input->criteriaEvidence === null) {
+            return null;
+        }
+
+        $criteria = TaskCriteria::fromMarkdown($run->task?->description);
+
+        return $criteria === [] ? null : CriteriaCoverage::build($criteria, $input->criteriaEvidence);
     }
 
     private function truncateDiff(?string $diff): ?string

@@ -22,8 +22,9 @@ Branch: `feat/run-criteria-checklist` (to create from `master` before the first 
 | ID | Specs | Route | Status | Commit / evidence |
 |----|-------|-------|--------|-------------------|
 | T1 | S1, S4 | inline | Done | RED 5 failed → GREEN 10 passed; commit cf8a1c4 |
-| T2 | S5 | inline (risk: data, own commit) | Done | RED 3 failed → GREEN 22 passed; commit T2HASH |
-| T3 | S3, S6 | delegated only if the companion side needs a writer; contract change in its own commit (risk: contract) | Todo | — |
+| T2 | S5 | inline (risk: data, own commit) | Done | RED 3 failed → GREEN 22 passed; commit 9974780 |
+| T3 | S3, S6 | inline, companion repo `feat/run-criteria-evidence` (risk: contract, own commits) | Done | companion e44882d + 1c575dd; RED 7 failed → GREEN 216/217 passed |
+| T3b | S3, S5, S6 | inline, server side of the contract (risk: contract, own commit): finish endpoint accepts v2, stores coverage, prompt asks for the block | Done | commit T3BHASH; RED 5 failed → GREEN 75 passed |
 | T4 | S3, S7 | inline | Todo | — |
 | T5 | S1–S7 | inline, focused tests per task | Todo | — |
 
@@ -33,4 +34,6 @@ Branch: `feat/run-criteria-checklist` (to create from `master` before the first 
 - **L2 — Decision (2026-12-29, verbatim):** "Sí, evidencia explícita" (answer to: how coverage is judged). Recorded as ADR-033.
 - **L3 — User instruction (2026-12-29, verbatim):** "sí, créalo" (create the ODD feature document).
 - **L4 — Plan notes (2026-12-29):** criteria come from the existing description checklist, so no new column for them; the run needs its own per-criterion storage (T2); the companion contract change is high risk and gets its own commit (T3).
+- **L5 — T3 design (2026-12-29):** the agent ends its answer with a `keystone-criteria` JSON block; the companion keeps only evidence the run diff backs up (changed path or added test name) and posts `contract_version: 2` + `criteria_evidence` on finish. Explicit `covered: false` maps to "not covered"; no evidence maps to "sin evidencia" (ADR-033). The server side was not listed in the plan, so it became T3b.
+- **L6 — Known limit:** a run finished by the user from the waiting state is closed on the server, so the companion's later finish is rejected and that run has no coverage (null). T4 shows its criteria as "sin evidencia".
 - **Next step:** create the feature branch, then start T1 (parser) with a RED test.
