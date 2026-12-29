@@ -127,6 +127,7 @@ class AgentRunPresenter
      *         isTruncated: bool,
      *         hasDiff: bool,
      *     },
+     *     risks: array<string, list<string>>,
      * }
      */
     public function present(AgentRun $run): array
@@ -241,6 +242,7 @@ class AgentRunPresenter
             }
         }
 
+        $diff = $this->parseDiff($run->diff);
         [$visibleTimeline, $resolvedCommands, $resolvedCommandsAllSucceeded] = $this->partitionResolvedCommands($timeline);
         $resolvedCommandsCount = count($resolvedCommands);
 
@@ -254,7 +256,8 @@ class AgentRunPresenter
             'pendingPermissions' => $pendingPermissions,
             'plan' => $this->presentPlan($run),
             'criteria' => $this->presentCriteria($run),
-            'diff' => $this->parseDiff($run->diff),
+            'diff' => $diff,
+            'risks' => RunRiskRules::fromParsedDiff($diff),
         ];
     }
 

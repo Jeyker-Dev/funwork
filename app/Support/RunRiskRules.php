@@ -32,7 +32,16 @@ class RunRiskRules
      */
     public static function fromDiff(?string $diff, array $agentOpinion = []): array
     {
-        $parsed = (new AgentRunPresenter)->parseDiff($diff);
+        return self::fromParsedDiff((new AgentRunPresenter)->parseDiff($diff), $agentOpinion);
+    }
+
+    /**
+     * @param  array{files: list<array{path: string, insertions: int, deletions: int}>, lines: list<array{type: string, content: string}>}  $parsed  Output of AgentRunPresenter::parseDiff().
+     * @param  list<PlanRiskCategory>  $agentOpinion
+     * @return array<string, list<string>>
+     */
+    public static function fromParsedDiff(array $parsed, array $agentOpinion = []): array
+    {
         $paths = array_column($parsed['files'], 'path');
 
         $categories = [];

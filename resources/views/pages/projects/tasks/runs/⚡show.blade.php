@@ -303,6 +303,7 @@ class extends Component
     $plan = $viewData['plan'];
     $criteria = $viewData['criteria'];
     $diff = $viewData['diff'];
+    $risks = $viewData['risks'];
     $diffStat = is_array($run->diff_stat) ? $run->diff_stat : null;
     $diffFilesCount = $diffStat['files'] ?? $diffStat['files_changed'] ?? count($diff['files']);
     $diffInsertions = (int) ($diffStat['insertions'] ?? 0);
@@ -1179,6 +1180,24 @@ class extends Component
                         </span>
                     @endif
                 </div>
+
+                @if ($risks !== [])
+                    <div class="rounded-xl border border-amber-300/60 bg-amber-50 dark:bg-amber-950/30 p-3 space-y-2 min-w-0" data-test="run-risk">
+                        <h3 class="text-xs font-semibold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                            {{ __('Review these first') }}
+                        </h3>
+                        <ul class="space-y-2">
+                            @foreach ($risks as $categoryValue => $riskFiles)
+                                <li class="min-w-0" data-risk-category="{{ $categoryValue }}">
+                                    <span class="text-sm font-medium text-ink">{{ \App\Enums\PlanRiskCategory::from($categoryValue)->label() }}</span>
+                                    @foreach ($riskFiles as $riskFile)
+                                        <code class="block text-xs text-ink-muted break-all">{{ $riskFile }}</code>
+                                    @endforeach
+                                </li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @endif
 
                 @if ($diff['files'] === [])
                     <p class="text-sm text-ink-muted">
