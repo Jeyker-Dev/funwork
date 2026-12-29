@@ -4,7 +4,9 @@ use App\Actions\AiConversations\ApplyAskPlanBlockAction;
 use App\Actions\Tasks\ConfirmTaskPlanAction;
 use App\Enums\AiMessageRole;
 use App\Enums\AiMessageStatus;
+use App\Enums\PlanRiskCategory;
 use App\Exceptions\Tasks\EmptyTaskPlanException;
+use App\Exceptions\Tasks\PlanRiskNotAcknowledgedException;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
 use App\Models\Project;
@@ -79,4 +81,94 @@ it('clears the confirmation when the chat applies a plan block change', function
     app(ApplyAskPlanBlockAction::class)($message);
 
     expect($task->fresh()->hasConfirmedPlan())->toBeFalse();
+});
+
+function taskWithOneStep(User $user): Task
+{
+    $project = Project::factory()->for($user, 'owner')->create();
+    $task = Task::factory()->for($project)->planNotConfirmed()->create();
+    TaskStep::factory()->for($task)->create();
+
+    return $task;
+}
+
+it('confirms a small task with no acknowledgement step', function () {
+    $user = User::factory()->create();
+    $task = taskWithOneStep($user);
+
+    app(ConfirmTaskPlanAction::class)($task, $user);
+
+    $task = $task->fresh();
+    expect($task->hasConfirmedPlan())->toBeTrue()
+        ->and($task->plan_risk_category)->toBe(PlanRiskCategory::None)
+        ->and($task->plan_risk_acknowledged_at)->toBeNull();
+});
+
+it('does not confirm a flagged plan without acknowledgement', function (PlanRiskCategory $category) {
+    $user = User::factory()->create();
+    $task = taskWithOneStep($user);
+
+    expect(fn () => app(ConfirmTaskPlanAction::class)($task, $user, $category))
+        ->toThrow(PlanRiskNotAcknowledgedException::class);
+
+    $task = $task->fresh();
+    expect($task->hasConfirmedPlan())->toBeFalse()
+        ->and($task->plan_risk_acknowledged_at)->toBeNull();
+})->with(array_filter(PlanRiskCategory::cases(), fn (PlanRiskCategory $category) => $category->requiresAcknowledgement()));
+
+it('confirms a flagged plan once the risk is acknowledged and stores the category', function () {
+    $user = User::factory()->create();
+    $task = taskWithOneStep($user);
+
+    app(ConfirmTaskPlanAction::class)($task, $user, PlanRiskCategory::Security, acknowledged: true);
+
+    $task = $task->fresh();
+    expect($task->hasConfirmedPlan())->toBeTrue()
+        ->and($task->plan_risk_category)->toBe(PlanRiskCategory::Security)
+        ->and($task->plan_risk_acknowledged_at)->not->toBeNull();
+});
+
+it('confirms a flagged plan that still has open questions in the chat', function () {
+    $user = User::factory()->create();
+    $task = taskWithOneStep($user);
+    $conversation = AiConversation::factory()->forTask($task)->create(['user_id' => $user->id]);
+    AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::Assistant,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'Open question: should the export include archived rows?',
+    ]);
+
+    app(ConfirmTaskPlanAction::class)($task, $user, PlanRiskCategory::Data, acknowledged: true);
+
+    expect($task->fresh()->hasConfirmedPlan())->toBeTrue();
+});
+
+it('clears the acknowledgement when the plan changes after it', function () {
+    $user = User::factory()->create();
+    $task = taskWithOneStep($user);
+    app(ConfirmTaskPlanAction::class)($task, $user, PlanRiskCategory::Concurrency, acknowledged: true);
+
+    $conversation = AiConversation::factory()->forTask($task)->create(['user_id' => $user->id]);
+    $message = AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::Assistant,
+        'status' => AiMessageStatus::Completed,
+        'content' => "Adding a step.\n\n```keystone-plan\n{\"steps\":[{\"title\":\"Lock the row\",\"status\":\"pending\"}]}\n```",
+    ]);
+
+    app(ApplyAskPlanBlockAction::class)($message);
+
+    $task = $task->fresh();
+    expect($task->hasConfirmedPlan())->toBeFalse()
+        ->and($task->plan_risk_acknowledged_at)->toBeNull();
+});
+
+it('keeps a plan confirmed before the risk rule confirmed', function () {
+    $task = Task::factory()->create(['plan_confirmed_at' => now()->subWeek()]);
+
+    $task = $task->fresh();
+    expect($task->hasConfirmedPlan())->toBeTrue()
+        ->and($task->plan_risk_category)->toBeNull()
+        ->and($task->plan_risk_acknowledged_at)->toBeNull();
 });

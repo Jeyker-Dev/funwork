@@ -121,3 +121,73 @@ it('mounts the run modal from a confirmed plan and starts a run with no brief sn
         ->and($run->formattedPrompt())->toContain('Write Pest specs')
         ->and($run->formattedPrompt())->toContain('```keystone-plan');
 });
+
+it('confirms a small task from ask with the single confirm button', function () {
+    [$owner, $project, $task, $conversation] = askPlanFixture(planConfirmed: false, withSteps: true);
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation->fresh()])
+        ->assertSeeHtml('data-test="ask-plan-risk-category"')
+        ->assertDontSeeHtml('data-test="ask-acknowledge-plan-risk"')
+        ->call('confirmTaskPlan')
+        ->assertHasNoErrors();
+
+    expect($task->fresh()->hasConfirmedPlan())->toBeTrue();
+});
+
+it('shows the chosen category as the reason and needs the acknowledge action before confirming', function () {
+    [$owner, $project, $task, $conversation] = askPlanFixture(planConfirmed: false, withSteps: true);
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation->fresh()])
+        ->set('planRiskCategory', 'security')
+        ->assertSeeHtml('data-test="ask-plan-risk-reason"')
+        ->assertSee('Security')
+        ->assertSeeHtml('data-test="ask-acknowledge-plan-risk"')
+        ->assertDontSeeHtml('data-test="ask-confirm-plan"')
+        ->call('confirmTaskPlan')
+        ->assertHasErrors(['plan']);
+
+    expect($task->fresh()->hasConfirmedPlan())->toBeFalse();
+});
+
+it('confirms a flagged task after the acknowledge action and stores the category', function () {
+    [$owner, $project, $task, $conversation] = askPlanFixture(planConfirmed: false, withSteps: true);
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation->fresh()])
+        ->set('planRiskCategory', 'data')
+        ->call('acknowledgePlanRisk')
+        ->assertSeeHtml('data-test="ask-confirm-plan"')
+        ->assertDontSeeHtml('data-test="ask-acknowledge-plan-risk"')
+        ->call('confirmTaskPlan')
+        ->assertHasNoErrors();
+
+    $task = $task->fresh();
+    expect($task->hasConfirmedPlan())->toBeTrue()
+        ->and($task->plan_risk_category->value)->toBe('data')
+        ->and($task->plan_risk_acknowledged_at)->not->toBeNull();
+});
+
+it('drops the acknowledgement when the category changes', function () {
+    [$owner, $project, $task, $conversation] = askPlanFixture(planConfirmed: false, withSteps: true);
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation->fresh()])
+        ->set('planRiskCategory', 'data')
+        ->call('acknowledgePlanRisk')
+        ->set('planRiskCategory', 'security')
+        ->assertSet('planRiskAcknowledged', false)
+        ->assertSeeHtml('data-test="ask-acknowledge-plan-risk"');
+});
+
+it('shows a plan confirmed before the risk rule as confirmed', function () {
+    [$owner, $project, $task, $conversation] = askPlanFixture(planConfirmed: true, withSteps: true);
+
+    expect($task->fresh()->plan_risk_category)->toBeNull();
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation->fresh()])
+        ->assertSeeHtml('data-test="ask-start-run"')
+        ->assertDontSeeHtml('data-test="ask-plan-risk-category"');
+});
