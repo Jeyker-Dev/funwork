@@ -25,8 +25,8 @@ Branch: `feat/run-criteria-checklist` (to create from `master` before the first 
 | T2 | S5 | inline (risk: data, own commit) | Done | RED 3 failed → GREEN 22 passed; commit 9974780 |
 | T3 | S3, S6 | inline, companion repo `feat/run-criteria-evidence` (risk: contract, own commits) | Done | companion e44882d + 1c575dd; RED 7 failed → GREEN 216/217 passed |
 | T3b | S3, S5, S6 | inline, server side of the contract (risk: contract, own commit): finish endpoint accepts v2, stores coverage, prompt asks for the block | Done | commit 40ed21f; RED 5 failed → GREEN 75 passed |
-| T4 | S3, S7 | inline | Done | commit T4HASH; RED 5 failed → GREEN 58 passed (run view + neighbours) |
-| T5 | S1–S7 | inline, focused tests per task | Todo | — |
+| T4 | S3, S7 | inline | Done | commit 7f298f3; RED 5 failed → GREEN 58 passed (run view + neighbours) |
+| T5 | S1–S7 | inline, focused tests per task | Done | full suite 1591 passed, 2 skipped; companion suite 217 passed; commit the closing commit |
 
 ## Log
 
@@ -36,4 +36,5 @@ Branch: `feat/run-criteria-checklist` (to create from `master` before the first 
 - **L4 — Plan notes (2026-12-29):** criteria come from the existing description checklist, so no new column for them; the run needs its own per-criterion storage (T2); the companion contract change is high risk and gets its own commit (T3).
 - **L5 — T3 design (2026-12-29):** the agent ends its answer with a `keystone-criteria` JSON block; the companion keeps only evidence the run diff backs up (changed path or added test name) and posts `contract_version: 2` + `criteria_evidence` on finish. Explicit `covered: false` maps to "not covered"; no evidence maps to "sin evidencia" (ADR-033). The server side was not listed in the plan, so it became T3b.
 - **L6 — Known limit:** a run finished by the user from the waiting state is closed on the server, so the companion's later finish is rejected and that run has no coverage (null). T4 shows its criteria as "sin evidencia".
+- **L7 — S# proof:** S1 `TaskCriteriaTest`; S3 `CriteriaEvidenceExtractorTest` (companion), `AgentRunCriteriaEvidenceTest`, `RunCriteriaChecklistUiTest`; S4 `TaskCriteriaTest`, `RunCriteriaChecklistUiTest`, `AgentRunCriteriaEvidenceTest`; S5 `AgentRunCriteriaCoverageTest`; S6 `AgentRunDriverTest` + `CriteriaEvidenceExtractorTest` (companion), `AgentRunCriteriaEvidenceTest`; S7 `RunCriteriaChecklistUiTest`. S2 is rationale only.
 - **Next step:** create the feature branch, then start T1 (parser) with a RED test.
