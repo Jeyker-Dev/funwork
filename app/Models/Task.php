@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\AgentRunStatus;
+use App\Enums\PlanRiskCategory;
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
 use App\Support\Markdown;
@@ -30,6 +31,8 @@ use Illuminate\Support\Str;
     'priority',
     'area_id',
     'plan_confirmed_at',
+    'plan_risk_category',
+    'plan_risk_acknowledged_at',
 ])]
 class Task extends Model
 {
@@ -63,6 +66,8 @@ class Task extends Model
             'completed_at' => 'datetime',
             'status_changed_at' => 'datetime',
             'plan_confirmed_at' => 'datetime',
+            'plan_risk_category' => PlanRiskCategory::class,
+            'plan_risk_acknowledged_at' => 'datetime',
             'status' => TaskStatus::class,
             'priority' => TaskPriority::class,
         ];
