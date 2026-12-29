@@ -216,18 +216,31 @@ class Task extends Model
         ]);
     }
 
-    public function confirmPlan(?PlanRiskCategory $category = null, bool $acknowledged = false): void
+    public function acknowledgePlanRisk(PlanRiskCategory $category): void
+    {
+        $this->update([
+            'plan_risk_category' => $category,
+            'plan_risk_acknowledged_at' => now(),
+        ]);
+    }
+
+    public function hasPlanRiskAcknowledgement(PlanRiskCategory $category): bool
+    {
+        return $this->plan_risk_acknowledged_at !== null
+            && $this->plan_risk_category === $category;
+    }
+
+    public function confirmPlan(PlanRiskCategory $category = PlanRiskCategory::None): void
     {
         $this->update([
             'plan_confirmed_at' => now(),
             'plan_risk_category' => $category,
-            'plan_risk_acknowledged_at' => $acknowledged ? now() : null,
         ]);
     }
 
     public function invalidatePlanConfirmation(): void
     {
-        if ($this->plan_confirmed_at === null) {
+        if ($this->plan_confirmed_at === null && $this->plan_risk_acknowledged_at === null) {
             return;
         }
 

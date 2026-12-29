@@ -1,10 +1,14 @@
 <?php
 
+use App\Actions\AiConversations\ApplyAskPlanBlockAction;
 use App\Enums\AgentKind;
+use App\Enums\AiMessageRole;
+use App\Enums\AiMessageStatus;
 use App\Enums\CompanionAgentCli;
 use App\Models\AgentRun;
 use App\Models\AiConnection;
 use App\Models\AiConversation;
+use App\Models\AiMessage;
 use App\Models\CompanionDevice;
 use App\Models\Project;
 use App\Models\Task;
@@ -20,7 +24,7 @@ function askPlanFixture(bool $planConfirmed, bool $withSteps): array
     $project = Project::factory()->create(['owner_id' => $owner->id]);
     $task = Task::factory()->for($project)->create();
     if ($planConfirmed) {
-        $task->confirmPlan();
+        $task->update(['plan_confirmed_at' => now()]);
     } else {
         $task->invalidatePlanConfirmation();
     }
@@ -177,7 +181,7 @@ it('drops the acknowledgement when the category changes', function () {
         ->set('planRiskCategory', 'data')
         ->call('acknowledgePlanRisk')
         ->set('planRiskCategory', 'security')
-        ->assertSet('planRiskAcknowledged', false)
+        ->assertDontSeeHtml('data-test="ask-plan-risk-acknowledged"')
         ->assertSeeHtml('data-test="ask-acknowledge-plan-risk"');
 });
 
@@ -190,4 +194,28 @@ it('shows a plan confirmed before the risk rule as confirmed', function () {
         ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation->fresh()])
         ->assertSeeHtml('data-test="ask-start-run"')
         ->assertDontSeeHtml('data-test="ask-plan-risk-category"');
+});
+
+it('asks for the acknowledgement again after the plan changes', function () {
+    [$owner, $project, $task, $conversation] = askPlanFixture(planConfirmed: false, withSteps: true);
+
+    $component = Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation->fresh()])
+        ->set('planRiskCategory', 'data')
+        ->call('acknowledgePlanRisk')
+        ->assertSeeHtml('data-test="ask-confirm-plan"');
+
+    $message = AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::Assistant,
+        'status' => AiMessageStatus::Completed,
+        'content' => "Adding a step.\n\n```keystone-plan\n{\"steps\":[{\"title\":\"Lock the row\",\"status\":\"pending\"}]}\n```",
+    ]);
+    app(ApplyAskPlanBlockAction::class)($message);
+
+    $component
+        ->call('confirmTaskPlan')
+        ->assertHasErrors(['plan']);
+
+    expect($task->fresh()->hasConfirmedPlan())->toBeFalse();
 });

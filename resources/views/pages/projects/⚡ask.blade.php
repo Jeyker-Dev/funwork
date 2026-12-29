@@ -14,6 +14,7 @@ use App\Actions\AiConversations\SendAiMessageAction;
 use App\Actions\AiConversations\StartAiConversationAction;
 use App\Actions\AiConversations\SwitchAiConversationSourceAction;
 use App\Actions\AiConversations\UndoAskPlanChangesAction;
+use App\Actions\Tasks\AcknowledgeTaskPlanRiskAction;
 use App\Actions\Tasks\ConfirmTaskPlanAction;
 use App\Actions\Companion\DecideAskPermissionAction;
 use App\Actions\Companion\EnsureDeviceReadyForProjectAction;
@@ -86,8 +87,6 @@ class extends Component
     public bool $echoConnected = false;
 
     public string $planRiskCategory = 'none';
-
-    public bool $planRiskAcknowledged = false;
 
     public function mount(Project $project, ?AiConversation $conversation = null): void
     {
@@ -490,7 +489,7 @@ class extends Component
 
         $conversation = AiConversation::query()
             ->with([
-                'task:id,project_id,title,description,status,plan_confirmed_at',
+                'task:id,project_id,title,description,status,plan_confirmed_at,plan_risk_category,plan_risk_acknowledged_at',
                 'task.steps:id,task_id,title,position,status,completed_by_run_id',
             ])
             ->where('user_id', Auth::id())
@@ -1014,14 +1013,29 @@ class extends Component
 
     public function updatedPlanRiskCategory(): void
     {
-        $this->planRiskAcknowledged = false;
         $this->resetErrorBag('plan');
     }
 
-    public function acknowledgePlanRisk(): void
+    #[Computed]
+    public function isPlanRiskAcknowledged(): bool
     {
-        $this->planRiskAcknowledged = true;
+        return $this->linkedTask?->hasPlanRiskAcknowledgement($this->selectedPlanRiskCategory()) ?? false;
+    }
+
+    public function acknowledgePlanRisk(AcknowledgeTaskPlanRiskAction $acknowledgePlanRisk): void
+    {
         $this->resetErrorBag('plan');
+
+        if ($this->linkedTask === null) {
+            return;
+        }
+
+        try {
+            $acknowledgePlanRisk($this->linkedTask, Auth::user(), $this->selectedPlanRiskCategory());
+            $this->clearComputedCaches();
+        } catch (BusinessRuleException $exception) {
+            $this->addError('plan', $exception->getMessage());
+        }
     }
 
     public function confirmTaskPlan(ConfirmTaskPlanAction $confirmTaskPlan): void
@@ -1033,13 +1047,7 @@ class extends Component
         }
 
         try {
-            $confirmTaskPlan(
-                $this->linkedTask,
-                Auth::user(),
-                PlanRiskCategory::tryFrom($this->planRiskCategory) ?? PlanRiskCategory::None,
-                $this->planRiskAcknowledged,
-            );
-            $this->planRiskAcknowledged = false;
+            $confirmTaskPlan($this->linkedTask, Auth::user(), $this->selectedPlanRiskCategory());
             $this->clearComputedCaches();
         } catch (BusinessRuleException $exception) {
             $this->addError('plan', $exception->getMessage());
@@ -1301,12 +1309,18 @@ class extends Component
         }
     }
 
+    private function selectedPlanRiskCategory(): PlanRiskCategory
+    {
+        return PlanRiskCategory::tryFrom($this->planRiskCategory) ?? PlanRiskCategory::None;
+    }
+
     private function clearComputedCaches(): void
     {
         unset(
             $this->conversations,
             $this->activeConversation,
             $this->linkedTask,
+            $this->isPlanRiskAcknowledged,
             $this->activeEffortState,
             $this->messages,
             $this->changedTaskStepIds,
@@ -1544,7 +1558,7 @@ class extends Component
                             :project="$this->project"
                             :changed-step-ids="$this->changedTaskStepIds"
                             :risk-category="$this->planRiskCategory"
-                            :risk-acknowledged="$this->planRiskAcknowledged"
+                            :risk-acknowledged="$this->isPlanRiskAcknowledged"
                         />
                         <flux:error name="plan" />
                     @endif

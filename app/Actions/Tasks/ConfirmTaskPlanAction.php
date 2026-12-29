@@ -15,7 +15,6 @@ class ConfirmTaskPlanAction
         Task $task,
         User $user,
         PlanRiskCategory $category = PlanRiskCategory::None,
-        bool $acknowledged = false,
     ): Task {
         Gate::forUser($user)->authorize('update', $task);
 
@@ -23,11 +22,11 @@ class ConfirmTaskPlanAction
             throw EmptyTaskPlanException::make();
         }
 
-        if ($category->requiresAcknowledgement() && ! $acknowledged) {
+        if ($category->requiresAcknowledgement() && ! $task->hasPlanRiskAcknowledgement($category)) {
             throw PlanRiskNotAcknowledgedException::forCategory($category);
         }
 
-        $task->confirmPlan($category, $acknowledged);
+        $task->confirmPlan($category);
 
         return $task->refresh();
     }
