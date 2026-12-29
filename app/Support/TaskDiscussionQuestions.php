@@ -19,8 +19,6 @@ class TaskDiscussionQuestions
 
     private const int MAX_STEP_PREVIEW = 65;
 
-    private const string UNCHECKED_CRITERION_PATTERN = '/^\s*(?:[-*+]|\d+[.)])\s+\[\s\]\s+(.+)$/';
-
     /**
      * @return list<string>
      */
@@ -117,21 +115,9 @@ class TaskDiscussionQuestions
 
     private static function extractFirstOpenCriterion(string $markdown): ?string
     {
-        $lines = preg_split('/\r\n|\r|\n/', $markdown) ?: [];
+        $text = TaskCriteria::firstOpenText($markdown);
 
-        foreach ($lines as $line) {
-            if (preg_match(self::UNCHECKED_CRITERION_PATTERN, $line, $matches) !== 1) {
-                continue;
-            }
-
-            $cleaned = Str::squish(str_replace(['`', '**', '__'], '', $matches[1]));
-
-            if ($cleaned !== '') {
-                return self::preview($cleaned, self::MAX_CRITERION_PREVIEW);
-            }
-        }
-
-        return null;
+        return $text === null ? null : self::preview($text, self::MAX_CRITERION_PREVIEW);
     }
 
     private static function preview(string $text, int $maxLength): string
