@@ -32,6 +32,7 @@ class AgentRunFactory extends Factory
             'acp_session_title' => null,
             'plan_extras' => null,
             'plan_warning' => null,
+            'criteria_coverage' => null,
             'stop_reason' => null,
             'usage' => null,
             'diff_stat' => null,

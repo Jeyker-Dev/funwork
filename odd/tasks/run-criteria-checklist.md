@@ -21,8 +21,8 @@ Branch: `feat/run-criteria-checklist` (to create from `master` before the first 
 
 | ID | Specs | Route | Status | Commit / evidence |
 |----|-------|-------|--------|-------------------|
-| T1 | S1, S4 | inline | Done | RED 5 failed → GREEN 10 passed; commit T1HASH |
-| T2 | S5 | inline (risk: data, own commit) | Todo | — |
+| T1 | S1, S4 | inline | Done | RED 5 failed → GREEN 10 passed; commit cf8a1c4 |
+| T2 | S5 | inline (risk: data, own commit) | Done | RED 3 failed → GREEN 22 passed; commit T2HASH |
 | T3 | S3, S6 | delegated only if the companion side needs a writer; contract change in its own commit (risk: contract) | Todo | — |
 | T4 | S3, S7 | inline | Todo | — |
 | T5 | S1–S7 | inline, focused tests per task | Todo | — |
