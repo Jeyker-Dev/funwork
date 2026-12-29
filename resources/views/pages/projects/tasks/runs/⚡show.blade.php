@@ -301,6 +301,7 @@ class extends Component
     $pendingPermissions = $viewData['pendingPermissions'];
     $activityEventCount = count($timeline) + $resolvedCommandsCount;
     $plan = $viewData['plan'];
+    $criteria = $viewData['criteria'];
     $diff = $viewData['diff'];
     $diffStat = is_array($run->diff_stat) ? $run->diff_stat : null;
     $diffFilesCount = $diffStat['files'] ?? $diffStat['files_changed'] ?? count($diff['files']);
@@ -1047,6 +1048,34 @@ class extends Component
                     <p class="text-sm text-ink whitespace-pre-wrap break-words">{{ $run->failure_reason }}</p>
                 </div>
             @endif
+
+            {{-- Criteria Card --}}
+            <div class="bg-surface-card rounded-2xl border border-ghost shadow-ambient p-5 space-y-4 min-w-0" data-test="run-criteria">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                    {{ __('Criterios de aceptación') }}
+                </h2>
+
+                @if ($criteria === [])
+                    <p class="text-sm text-ink-muted">{{ __('Esta tarea no tiene criterios') }}</p>
+                @else
+                    <ul class="space-y-3">
+                        @foreach ($criteria as $criterion)
+                            @php($criterionStatus = \App\Enums\CriterionCoverageStatus::tryFrom($criterion['status']) ?? \App\Enums\CriterionCoverageStatus::NoEvidence)
+                            <li class="space-y-1.5 min-w-0" data-criterion-status="{{ $criterionStatus->value }}">
+                                <div class="flex items-start justify-between gap-2">
+                                    <span class="text-sm text-ink break-words min-w-0">{{ $criterion['text'] }}</span>
+                                    <span class="shrink-0 px-2 py-0.5 rounded-full border text-xs font-medium {{ $criterionStatus->badgeClasses() }}">
+                                        {{ $criterionStatus->label() }}
+                                    </span>
+                                </div>
+                                @foreach ($criterion['evidence'] as $evidence)
+                                    <code class="block text-xs text-ink-muted break-all">{{ $evidence }}</code>
+                                @endforeach
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
+            </div>
 
             {{-- Plan Card --}}
             <div class="bg-surface-card rounded-2xl border border-ghost shadow-ambient p-5 space-y-4 min-w-0">

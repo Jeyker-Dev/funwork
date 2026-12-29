@@ -24,8 +24,8 @@ Branch: `feat/run-criteria-checklist` (to create from `master` before the first 
 | T1 | S1, S4 | inline | Done | RED 5 failed → GREEN 10 passed; commit cf8a1c4 |
 | T2 | S5 | inline (risk: data, own commit) | Done | RED 3 failed → GREEN 22 passed; commit 9974780 |
 | T3 | S3, S6 | inline, companion repo `feat/run-criteria-evidence` (risk: contract, own commits) | Done | companion e44882d + 1c575dd; RED 7 failed → GREEN 216/217 passed |
-| T3b | S3, S5, S6 | inline, server side of the contract (risk: contract, own commit): finish endpoint accepts v2, stores coverage, prompt asks for the block | Done | commit T3BHASH; RED 5 failed → GREEN 75 passed |
-| T4 | S3, S7 | inline | Todo | — |
+| T3b | S3, S5, S6 | inline, server side of the contract (risk: contract, own commit): finish endpoint accepts v2, stores coverage, prompt asks for the block | Done | commit 40ed21f; RED 5 failed → GREEN 75 passed |
+| T4 | S3, S7 | inline | Done | commit T4HASH; RED 5 failed → GREEN 58 passed (run view + neighbours) |
 | T5 | S1–S7 | inline, focused tests per task | Todo | — |
 
 ## Log

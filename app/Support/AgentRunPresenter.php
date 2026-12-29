@@ -2,8 +2,10 @@
 
 namespace App\Support;
 
+use App\Data\Tasks\TaskCriterionData;
 use App\Enums\AcpPlanEntryStatus;
 use App\Enums\AgentPermissionStatus;
+use App\Enums\CriterionCoverageStatus;
 use App\Enums\TaskStepStatus;
 use App\Models\AgentRun;
 use App\Models\AgentRunEvent;
@@ -251,8 +253,31 @@ class AgentRunPresenter
             'resolvedCommandsAllSucceeded' => $resolvedCommandsAllSucceeded,
             'pendingPermissions' => $pendingPermissions,
             'plan' => $this->presentPlan($run),
+            'criteria' => $this->presentCriteria($run),
             'diff' => $this->parseDiff($run->diff),
         ];
+    }
+
+    /**
+     * Stored coverage wins; runs without it list the task criteria as having no evidence.
+     *
+     * @return list<array{text: string, status: string, evidence: list<string>}>
+     */
+    private function presentCriteria(AgentRun $run): array
+    {
+        if (is_array($run->criteria_coverage)) {
+            return array_map(static fn (array $entry): array => [
+                'text' => (string) $entry['text'],
+                'status' => (string) $entry['status'],
+                'evidence' => array_values($entry['evidence'] ?? []),
+            ], $run->criteria_coverage);
+        }
+
+        return array_map(static fn (TaskCriterionData $criterion): array => [
+            'text' => $criterion->text,
+            'status' => CriterionCoverageStatus::NoEvidence->value,
+            'evidence' => [],
+        ], TaskCriteria::fromMarkdown($run->task?->description));
     }
 
     /**
