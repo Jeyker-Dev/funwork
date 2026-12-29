@@ -2,10 +2,14 @@
     'task',
     'project',
     'changedStepIds' => [],
+    'riskCategory' => 'none',
+    'riskAcknowledged' => false,
 ])
 
 @php
     $steps = $task->steps;
+    $selectedRisk = \App\Enums\PlanRiskCategory::tryFrom($riskCategory) ?? \App\Enums\PlanRiskCategory::None;
+    $needsAcknowledgement = $selectedRisk->requiresAcknowledgement();
 @endphp
 
 <section
@@ -35,9 +39,15 @@
                     </flux:button>
                 </flux:modal.trigger>
             @elseif ($steps->isNotEmpty())
-                <flux:button size="sm" variant="primary" wire:click="confirmTaskPlan" data-test="ask-confirm-plan">
-                    {{ __('Confirm plan') }}
-                </flux:button>
+                @if ($needsAcknowledgement && ! $riskAcknowledged)
+                    <flux:button size="sm" wire:click="acknowledgePlanRisk" data-test="ask-acknowledge-plan-risk">
+                        {{ __('Acknowledge risk') }}
+                    </flux:button>
+                @else
+                    <flux:button size="sm" variant="primary" wire:click="confirmTaskPlan" data-test="ask-confirm-plan">
+                        {{ __('Confirm plan') }}
+                    </flux:button>
+                @endif
             @endif
 
             <a
@@ -49,6 +59,25 @@
         </a>
         </div>
     </div>
+
+    @if (! $task->hasConfirmedPlan() && $steps->isNotEmpty())
+        <div class="space-y-2 min-w-0">
+            <flux:select wire:model.live="planRiskCategory" size="sm" :label="__('Risk category')" data-test="ask-plan-risk-category">
+                @foreach (\App\Enums\PlanRiskCategory::cases() as $category)
+                    <flux:select.option :value="$category->value">{{ __($category->label()) }}</flux:select.option>
+                @endforeach
+            </flux:select>
+
+            @if ($needsAcknowledgement)
+                <p data-test="ask-plan-risk-reason" class="text-sm text-ink-muted">
+                    {{ __('This plan needs review before confirming: :reason.', ['reason' => __($selectedRisk->label())]) }}
+                    @if ($riskAcknowledged)
+                        <span data-test="ask-plan-risk-acknowledged" class="font-medium text-ink">{{ __('Risk acknowledged.') }}</span>
+                    @endif
+                </p>
+            @endif
+        </div>
+    @endif
 
     <div class="space-y-2 min-w-0">
         <h3 class="text-xs font-semibold uppercase tracking-wider text-ink-muted">

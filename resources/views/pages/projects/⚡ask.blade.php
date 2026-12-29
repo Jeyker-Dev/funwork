@@ -17,6 +17,7 @@ use App\Actions\AiConversations\UndoAskPlanChangesAction;
 use App\Actions\Tasks\ConfirmTaskPlanAction;
 use App\Actions\Companion\DecideAskPermissionAction;
 use App\Actions\Companion\EnsureDeviceReadyForProjectAction;
+use App\Enums\PlanRiskCategory;
 use App\Enums\AgentAuthStatus;
 use App\Enums\AgentKind;
 use App\Enums\AiMessageRole;
@@ -83,6 +84,10 @@ class extends Component
     public ?string $staleModelNotice = null;
 
     public bool $echoConnected = false;
+
+    public string $planRiskCategory = 'none';
+
+    public bool $planRiskAcknowledged = false;
 
     public function mount(Project $project, ?AiConversation $conversation = null): void
     {
@@ -1007,6 +1012,18 @@ class extends Component
         $this->decideAskPermission($permissionId, false, $decidePermission);
     }
 
+    public function updatedPlanRiskCategory(): void
+    {
+        $this->planRiskAcknowledged = false;
+        $this->resetErrorBag('plan');
+    }
+
+    public function acknowledgePlanRisk(): void
+    {
+        $this->planRiskAcknowledged = true;
+        $this->resetErrorBag('plan');
+    }
+
     public function confirmTaskPlan(ConfirmTaskPlanAction $confirmTaskPlan): void
     {
         $this->resetErrorBag('plan');
@@ -1016,7 +1033,13 @@ class extends Component
         }
 
         try {
-            $confirmTaskPlan($this->linkedTask, Auth::user());
+            $confirmTaskPlan(
+                $this->linkedTask,
+                Auth::user(),
+                PlanRiskCategory::tryFrom($this->planRiskCategory) ?? PlanRiskCategory::None,
+                $this->planRiskAcknowledged,
+            );
+            $this->planRiskAcknowledged = false;
             $this->clearComputedCaches();
         } catch (BusinessRuleException $exception) {
             $this->addError('plan', $exception->getMessage());
@@ -1520,6 +1543,8 @@ class extends Component
                             :task="$this->linkedTask"
                             :project="$this->project"
                             :changed-step-ids="$this->changedTaskStepIds"
+                            :risk-category="$this->planRiskCategory"
+                            :risk-acknowledged="$this->planRiskAcknowledged"
                         />
                         <flux:error name="plan" />
                     @endif
