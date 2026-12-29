@@ -658,7 +658,7 @@ class AgentRunPresenter
      *     hasDiff: bool,
      * }
      */
-    private function parseDiff(?string $diff): array
+    public function parseDiff(?string $diff): array
     {
         $raw = (string) ($diff ?? '');
         $trimmed = trim($raw);
