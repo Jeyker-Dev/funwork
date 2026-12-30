@@ -72,3 +72,21 @@ it('has no summary when the output has no Pest summary line', function () {
     expect($evidence->summary())->toBeNull()
         ->and($evidence->status())->toBe('failed');
 });
+
+it('ignores a later test command that was denied and keeps the result of the run that ran', function () {
+    $evidence = RunTestEvidence::fromTimeline([
+        ['type' => 'tool_call', 'kind' => 'execute', 'title' => 'composer install && php artisan test', 'statusKey' => 'completed', 'outputText' => "Command exited with code 0.\n\n  Tests:    6 passed (13 assertions)"],
+        ['type' => 'tool_call', 'kind' => 'execute', 'title' => 'git status --short && php artisan test', 'statusKey' => 'failed', 'outputText' => 'permission check failed for unsandboxed "git status": user denied permission to run command'],
+    ]);
+
+    expect($evidence->status())->toBe('passed')
+        ->and($evidence->summary())->toBe('6 passed');
+});
+
+it('uses the exit code of the test command over its status', function () {
+    $evidence = RunTestEvidence::fromTimeline([
+        ['type' => 'tool_call', 'kind' => 'execute', 'title' => 'php artisan test', 'statusKey' => 'completed', 'outputText' => 'Command exited with code 255.'],
+    ]);
+
+    expect($evidence->status())->toBe('failed');
+});

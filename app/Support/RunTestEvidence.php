@@ -8,6 +8,10 @@ readonly class RunTestEvidence
 
     private const string SUMMARY_PATTERN = '/Tests:\s+(.+?)\s+\(\d+ assertions?\)/';
 
+    private const string EXIT_CODE_PATTERN = '/Command exited with code (\d+)/';
+
+    private const string DENIED_PATTERN = '/permission check failed|user denied permission/';
+
     private function __construct(
         private string $status,
         private ?string $command,
@@ -28,11 +32,13 @@ readonly class RunTestEvidence
 
             $title = is_string($entry['title'] ?? null) ? $entry['title'] : '';
 
-            if (preg_match(self::TEST_COMMAND_PATTERN, $title) === 1) {
+            $outputText = is_string($entry['outputText'] ?? null) ? $entry['outputText'] : null;
+
+            if (preg_match(self::TEST_COMMAND_PATTERN, $title) === 1 && ! self::wasDenied($outputText)) {
                 $latest = [
                     'command' => $title,
                     'statusKey' => $entry['statusKey'] ?? null,
-                    'outputText' => is_string($entry['outputText'] ?? null) ? $entry['outputText'] : null,
+                    'outputText' => $outputText,
                 ];
             }
         }
@@ -41,7 +47,7 @@ readonly class RunTestEvidence
             return new self('none', null, null);
         }
 
-        return new self(self::statusFor($latest['statusKey']), $latest['command'], $latest['outputText']);
+        return new self(self::statusFor($latest['statusKey'], $latest['outputText']), $latest['command'], $latest['outputText']);
     }
 
     public function summary(): ?string
@@ -66,8 +72,17 @@ readonly class RunTestEvidence
         return $this->command;
     }
 
-    private static function statusFor(mixed $statusKey): string
+    private static function wasDenied(?string $outputText): bool
     {
+        return $outputText !== null && preg_match(self::DENIED_PATTERN, $outputText) === 1;
+    }
+
+    private static function statusFor(mixed $statusKey, ?string $outputText): string
+    {
+        if ($outputText !== null && preg_match(self::EXIT_CODE_PATTERN, $outputText, $matches) === 1) {
+            return $matches[1] === '0' ? 'passed' : 'failed';
+        }
+
         return match ($statusKey) {
             'completed' => 'passed',
             'failed' => 'failed',
