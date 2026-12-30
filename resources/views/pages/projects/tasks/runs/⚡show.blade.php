@@ -296,7 +296,7 @@ class extends Component
     $viewData = $this->viewData;
     $timeline = $viewData['timeline'];
     $runToolsUsage = \App\Support\RunToolsUsage::fromTimeline(
-        $timeline,
+        array_merge($timeline, $viewData['resolvedCommands']),
         $run->permissions()
             ->where('status', \App\Enums\AgentPermissionStatus::Denied)
             ->get(['title', 'kind'])
