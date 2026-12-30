@@ -74,3 +74,23 @@ it('shows a denied run permission as a denied command', function (): void {
         ->assertSeeHtml('data-test="ask-tools-used"')
         ->assertSee('rm -rf build');
 });
+
+it('shows a run that only read a skill, with no commands or MCP calls', function (): void {
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+    $device = CompanionDevice::factory()->for($owner)->create();
+    $run = AgentRun::factory()->for($owner)->for($device)->for($project)->for($task)->running()->create();
+
+    AgentRunEvent::factory()->for($run)->create([
+        'sequence' => 1,
+        'type' => 'tool_call',
+        'payload' => ['toolCallId' => 'read-skill-1', 'kind' => 'read', 'title' => 'Read skill', 'status' => 'completed', 'locations' => [['path' => '.agents/skills/pest-testing/SKILL.md']]],
+    ]);
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $run])
+        ->assertOk()
+        ->assertSeeHtml('data-test="ask-tools-used"')
+        ->assertSee('pest-testing');
+});
