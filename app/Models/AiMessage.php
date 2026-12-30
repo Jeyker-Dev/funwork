@@ -135,6 +135,13 @@ class AiMessage extends Model
         ];
     }
 
+    public function hasNoToolAccess(): bool
+    {
+        return $this->role === AiMessageRole::Assistant
+            && $this->conversation !== null
+            && ! $this->conversation->usesCompanionDevice();
+    }
+
     public function hasRichToolsUsed(): bool
     {
         $grouped = $this->groupedToolsUsed();

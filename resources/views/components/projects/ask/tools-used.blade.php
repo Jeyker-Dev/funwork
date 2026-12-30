@@ -156,4 +156,12 @@
             @endif
         </div>
     </details>
+@elseif ($message->hasNoToolAccess())
+    <div
+        data-test="ask-no-tools-{{ $message->id }}"
+        class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-ghost bg-surface-low text-[11px] font-medium text-ink-muted"
+    >
+        <flux:icon.no-symbol variant="micro" class="size-3.5 text-ink-muted shrink-0" aria-hidden="true" />
+        {{ __('No tools') }}
+    </div>
 @endif
