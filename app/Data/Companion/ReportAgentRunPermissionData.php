@@ -13,10 +13,16 @@ readonly class ReportAgentRunPermissionData
         public string $kind,
         public array $options,
         public ?string $folder = null,
+        public ?string $command = null,
     ) {}
 
     public function withFolder(?string $folder): self
     {
-        return new self($this->acpRequestId, $this->title, $this->kind, $this->options, $folder);
+        return new self($this->acpRequestId, $this->title, $this->kind, $this->options, $folder, $this->command);
+    }
+
+    public function withCommand(?string $command): self
+    {
+        return new self($this->acpRequestId, $this->title, $this->kind, $this->options, $this->folder, $command);
     }
 }

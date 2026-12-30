@@ -17,6 +17,8 @@ class ReportAskPermissionRequest extends FormRequest
 
     private const string ABSOLUTE_PATH_PATTERN = '#^(/|[A-Za-z]:[\\\\/])#';
 
+    private const int MAX_COMMAND_LENGTH = 2000;
+
     /**
      * @return array<string, array<int, mixed>>
      */
@@ -30,6 +32,7 @@ class ReportAskPermissionRequest extends FormRequest
                 'max:'.AiMessagePermission::MAX_FOLDER_LENGTH,
                 'regex:'.self::ABSOLUTE_PATH_PATTERN,
             ],
+            'command' => ['nullable', 'string', 'max:'.self::MAX_COMMAND_LENGTH],
         ];
     }
 
@@ -48,6 +51,10 @@ class ReportAskPermissionRequest extends FormRequest
     {
         $folder = $this->validated('folder');
 
-        return $this->permissionDto()->withFolder(is_string($folder) ? trim($folder) : null);
+        $command = $this->validated('command');
+
+        return $this->permissionDto()
+            ->withFolder(is_string($folder) ? trim($folder) : null)
+            ->withCommand(is_string($command) && trim($command) !== '' ? trim($command) : null);
     }
 }

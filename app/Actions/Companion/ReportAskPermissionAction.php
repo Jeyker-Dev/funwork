@@ -45,7 +45,7 @@ class ReportAskPermissionAction
                 'kind' => $input->kind,
                 'folder' => $input->folder,
                 'blocked_path' => BlockedPathMatcher::firstMatch(
-                    $input->title,
+                    $input->command ?? $input->title,
                     $message->conversation->project->effectiveBlockedPaths(),
                 ),
                 'options' => $input->options,
