@@ -512,3 +512,82 @@ it('renders countdown, refresh-once expiry guard, and enabled buttons for active
         ->assertDontSeeHtml('data-test="allow-ask-permission-'.$decidedAllowed->id.'"')
         ->assertDontSeeHtml('data-test="deny-ask-permission-'.$decidedDenied->id.'"');
 });
+
+/**
+ * @return array{0: User, 1: Project, 2: AiConversation, 3: AiMessagePermission}
+ */
+function pendingAskPermissionWithFolder(?string $folder, string $command): array
+{
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $device = CompanionDevice::factory()->for($owner)->create([
+        'name' => 'MacBook-Pro',
+        'last_seen_at' => now(),
+        'linked_project_ids' => [$project->id],
+        'agents' => [['name' => CompanionAgentCli::Antigravity->value, 'version' => '1.5.20']],
+    ]);
+
+    $conversation = AiConversation::factory()->create([
+        'user_id' => $owner->id,
+        'project_id' => $project->id,
+        'companion_device_id' => $device->id,
+    ]);
+
+    AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'role' => AiMessageRole::User,
+        'status' => AiMessageStatus::Completed,
+        'content' => 'List the files',
+    ]);
+
+    $pending = AiMessage::factory()->create([
+        'ai_conversation_id' => $conversation->id,
+        'companion_device_id' => $device->id,
+        'role' => AiMessageRole::Assistant,
+        'status' => AiMessageStatus::Pending,
+        'content' => 'Looking around.',
+        'device_label' => 'MacBook-Pro',
+    ]);
+
+    $permission = AiMessagePermission::factory()->for($pending, 'aiMessage')->create([
+        'title' => $command,
+        'kind' => 'execute',
+        'folder' => $folder,
+    ]);
+
+    return [$owner, $project, $conversation, $permission];
+}
+
+it('shows the folder next to a command that runs outside the linked repository and still lets it be allowed', function () {
+    [$owner, $project, $conversation, $permission] = pendingAskPermissionWithFolder(
+        '/home/jeyker-dev/Work/keystone-companion',
+        'find . -name "*.php"',
+    );
+
+    $component = Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
+        ->assertSee('find . -name "*.php"')
+        ->assertSeeHtml('data-test="ask-permission-folder-'.$permission->id.'"')
+        ->assertSee('/home/jeyker-dev/Work/keystone-companion')
+        ->assertDontSee('Unknown folder')
+        ->assertSeeHtml('data-test="allow-ask-permission-'.$permission->id.'"');
+
+    $component->call('approvePermission', $permission->id)->assertHasNoErrors();
+
+    expect($permission->fresh()->status)->toBe(AgentPermissionStatus::Allowed);
+});
+
+it('shows "Unknown folder" when the companion did not send a folder and still lets the command be allowed', function () {
+    [$owner, $project, $conversation, $permission] = pendingAskPermissionWithFolder(null, 'ls -la');
+
+    $component = Livewire::actingAs($owner)
+        ->test('pages::projects.ask', ['project' => $project, 'conversation' => $conversation])
+        ->assertSee('ls -la')
+        ->assertSeeHtml('data-test="ask-permission-folder-'.$permission->id.'"')
+        ->assertSee('Unknown folder')
+        ->assertSeeHtml('data-test="allow-ask-permission-'.$permission->id.'"');
+
+    $component->call('approvePermission', $permission->id)->assertHasNoErrors();
+
+    expect($permission->fresh()->status)->toBe(AgentPermissionStatus::Allowed);
+});

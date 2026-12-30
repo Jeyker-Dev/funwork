@@ -126,18 +126,30 @@
         </span>
     </div>
 
-    <div class="rounded-xl bg-zinc-900 dark:bg-zinc-950 text-zinc-100 px-3.5 py-2.5 flex items-start justify-between gap-2 min-w-0">
-        <code class="font-mono text-xs break-all whitespace-pre-wrap min-w-0">{{ $permission->title }}</code>
+    <div class="rounded-xl bg-zinc-900 dark:bg-zinc-950 text-zinc-100 px-3.5 py-2.5 min-w-0 space-y-1.5">
+        <div class="flex items-start justify-between gap-2 min-w-0">
+            <code class="font-mono text-xs break-all whitespace-pre-wrap min-w-0">{{ $permission->title }}</code>
 
-        <button
-            type="button"
-            x-on:click="copyCommand()"
-            aria-label="{{ __('Copy command') }}"
-            class="shrink-0 inline-flex items-center gap-1 rounded-md px-2 py-1 min-h-7 max-md:min-h-11 max-md:min-w-11 justify-center text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-        >
-            <flux:icon x-show="!copiedCommand" name="clipboard-document" variant="micro" class="size-3.5" aria-hidden="true" />
-            <flux:icon x-show="copiedCommand" x-cloak name="check" variant="micro" class="size-3.5 text-emerald-400" aria-hidden="true" />
-        </button>
+            <button
+                type="button"
+                x-on:click="copyCommand()"
+                aria-label="{{ __('Copy command') }}"
+                class="shrink-0 inline-flex items-center gap-1 rounded-md px-2 py-1 min-h-7 max-md:min-h-11 max-md:min-w-11 justify-center text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            >
+                <flux:icon x-show="!copiedCommand" name="clipboard-document" variant="micro" class="size-3.5" aria-hidden="true" />
+                <flux:icon x-show="copiedCommand" x-cloak name="check" variant="micro" class="size-3.5 text-emerald-400" aria-hidden="true" />
+            </button>
+        </div>
+
+        <div class="flex items-center gap-1.5 text-[11px] text-zinc-400 min-w-0" data-test="ask-permission-folder-{{ $permission->id }}">
+            <flux:icon.folder variant="micro" class="size-3.5 shrink-0" aria-hidden="true" />
+            @if (filled($permission->folder))
+                <span class="shrink-0">{{ __('Folder') }}:</span>
+                <code class="font-mono break-all min-w-0">{{ $permission->folder }}</code>
+            @else
+                <span>{{ __('Unknown folder') }}</span>
+            @endif
+        </div>
     </div>
 
     <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
