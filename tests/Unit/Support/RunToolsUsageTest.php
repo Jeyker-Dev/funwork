@@ -36,3 +36,22 @@ it('maps an in-progress command to pending', function () {
 
     expect($usage->groupedToolsUsed()['commands'])->toBe([['text' => 'composer lint', 'outcome' => 'pending']]);
 });
+
+it('adds a denied run permission as a command with outcome denied', function () {
+    $usage = RunToolsUsage::fromTimeline(
+        [],
+        [['title' => 'rm -rf build', 'kind' => 'execute']],
+    );
+
+    expect($usage->groupedToolsUsed()['commands'])->toBe([['text' => 'rm -rf build', 'outcome' => 'denied']])
+        ->and($usage->hasRichToolsUsed())->toBeTrue();
+});
+
+it('adds a denied MCP permission as an MCP call with outcome denied', function () {
+    $usage = RunToolsUsage::fromTimeline(
+        [],
+        [['title' => 'delete_task', 'kind' => 'mcp']],
+    );
+
+    expect($usage->groupedToolsUsed()['mcp_calls'])->toBe([['server' => 'MCP', 'tool' => 'delete_task', 'outcome' => 'denied']]);
+});

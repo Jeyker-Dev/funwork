@@ -1,7 +1,9 @@
 <?php
 
+use App\Enums\AgentPermissionStatus;
 use App\Models\AgentRun;
 use App\Models\AgentRunEvent;
+use App\Models\AgentRunPermission;
 use App\Models\CompanionDevice;
 use App\Models\Project;
 use App\Models\Task;
@@ -51,4 +53,24 @@ it('does not show a tools section for a run with no tool calls', function (): vo
         ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $run])
         ->assertOk()
         ->assertDontSeeHtml('data-test="ask-tools-used"');
+});
+
+it('shows a denied run permission as a denied command', function (): void {
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+    $device = CompanionDevice::factory()->for($owner)->create();
+    $run = AgentRun::factory()->for($owner)->for($device)->for($project)->for($task)->running()->create();
+
+    AgentRunPermission::factory()->for($run)->create([
+        'title' => 'rm -rf build',
+        'kind' => 'execute',
+        'status' => AgentPermissionStatus::Denied,
+    ]);
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $run])
+        ->assertOk()
+        ->assertSeeHtml('data-test="ask-tools-used"')
+        ->assertSee('rm -rf build');
 });

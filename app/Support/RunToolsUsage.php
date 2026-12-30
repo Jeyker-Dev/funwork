@@ -19,8 +19,9 @@ readonly class RunToolsUsage
 
     /**
      * @param  list<array<string, mixed>>  $timeline
+     * @param  list<array{title: string, kind: string}>  $deniedPermissions
      */
-    public static function fromTimeline(array $timeline): self
+    public static function fromTimeline(array $timeline, array $deniedPermissions = []): self
     {
         $files = [];
         $mcpCalls = [];
@@ -43,6 +44,14 @@ readonly class RunToolsUsage
             match ($entry['kind'] ?? null) {
                 'mcp' => $mcpCalls[] = ['server' => 'MCP', 'tool' => $title, 'outcome' => $outcome],
                 'execute' => $commands[] = ['text' => $title, 'outcome' => $outcome],
+                default => null,
+            };
+        }
+
+        foreach ($deniedPermissions as $permission) {
+            match ($permission['kind']) {
+                'mcp' => $mcpCalls[] = ['server' => 'MCP', 'tool' => $permission['title'], 'outcome' => 'denied'],
+                'execute' => $commands[] = ['text' => $permission['title'], 'outcome' => 'denied'],
                 default => null,
             };
         }

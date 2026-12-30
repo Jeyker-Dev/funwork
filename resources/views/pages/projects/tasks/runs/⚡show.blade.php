@@ -295,6 +295,14 @@ class extends Component
     $run = $this->run;
     $viewData = $this->viewData;
     $timeline = $viewData['timeline'];
+    $runToolsUsage = \App\Support\RunToolsUsage::fromTimeline(
+        $timeline,
+        $run->permissions()
+            ->where('status', \App\Enums\AgentPermissionStatus::Denied)
+            ->get(['title', 'kind'])
+            ->map(static fn ($permission): array => ['title' => $permission->title, 'kind' => $permission->kind])
+            ->all(),
+    );
     $resolvedCommands = $viewData['resolvedCommands'];
     $resolvedCommandsCount = $viewData['resolvedCommandsCount'];
     $resolvedCommandsAllSucceeded = $viewData['resolvedCommandsAllSucceeded'];
@@ -669,7 +677,7 @@ class extends Component
                     </details>
                 @endif
 
-                @include('components.projects.ask.tools-used', ['message' => \App\Support\RunToolsUsage::fromTimeline($timeline)])
+                @include('components.projects.ask.tools-used', ['message' => $runToolsUsage])
 
                 @foreach ($timeline as $entry)
                     @if ($entry['type'] === 'message')
