@@ -111,6 +111,7 @@ class AgentRunPresenter
      * @return array{
      *     sessionTitle: ?string,
      *     totalTokens: ?int,
+     *     testEvidence: RunTestEvidence,
      *     timeline: list<array<string, mixed>>,
      *     resolvedCommands: list<array<string, mixed>>,
      *     resolvedCommandsCount: int,
@@ -243,6 +244,7 @@ class AgentRunPresenter
         }
 
         $diff = $this->parseDiff($run->diff);
+        $testEvidence = RunTestEvidence::fromTimeline($timeline);
         [$visibleTimeline, $resolvedCommands, $resolvedCommandsAllSucceeded] = $this->partitionResolvedCommands($timeline);
         $resolvedCommandsCount = count($resolvedCommands);
 
@@ -250,6 +252,7 @@ class AgentRunPresenter
             'sessionTitle' => $sessionTitle,
             'totalTokens' => $this->totalTokens($usage),
             'timeline' => $visibleTimeline,
+            'testEvidence' => $testEvidence,
             'resolvedCommands' => $this->groupResolvedCommands($resolvedCommands),
             'resolvedCommandsCount' => $resolvedCommandsCount,
             'resolvedCommandsAllSucceeded' => $resolvedCommandsAllSucceeded,
@@ -498,6 +501,7 @@ class AgentRunPresenter
         $lookupKey = $meta['lookupKey'];
         $kind = $meta['kind'];
         $title = $this->extractToolTitle($payload);
+        $outputText = $this->extractOutputText($payload);
         $rawStatus = is_string($payload['status'] ?? null) && trim($payload['status']) !== ''
             ? strtolower(trim($payload['status']))
             : null;
@@ -518,6 +522,9 @@ class AgentRunPresenter
             if ($filePath !== null) {
                 $timeline[$index]['filePath'] = $filePath;
             }
+            if ($outputText !== '') {
+                $timeline[$index]['outputText'] = $outputText;
+            }
 
             return;
         }
@@ -534,8 +541,33 @@ class AgentRunPresenter
             'statusKey' => $resolvedStatus,
             'statusLabel' => $this->formatToolStatus($resolvedStatus),
             'filePath' => $filePath,
+            'outputText' => $outputText,
             'timestamp' => $event->created_at?->format('H:i:s'),
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function extractOutputText(array $payload): string
+    {
+        if (is_string($payload['rawOutput'] ?? null) && trim($payload['rawOutput']) !== '') {
+            return $payload['rawOutput'];
+        }
+
+        $texts = [];
+        foreach (is_array($payload['content'] ?? null) ? $payload['content'] : [] as $block) {
+            if (! is_array($block) || ! is_array($block['content'] ?? null)) {
+                continue;
+            }
+
+            $text = $block['content']['text'] ?? null;
+            if (is_string($text) && $text !== '') {
+                $texts[] = $text;
+            }
+        }
+
+        return implode("\n", $texts);
     }
 
     /**

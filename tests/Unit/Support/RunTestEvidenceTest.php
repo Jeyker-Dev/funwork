@@ -53,3 +53,22 @@ it('ignores non-execute tool calls even when their title mentions tests', functi
 
     expect($evidence->status())->toBe('none');
 });
+
+it('reads the Pest summary line from the latest test command output', function () {
+    $evidence = RunTestEvidence::fromTimeline([
+        ['type' => 'tool_call', 'kind' => 'execute', 'title' => 'php artisan test', 'statusKey' => 'completed', 'outputText' => "Tests:    1 failed, 2 passed (3 assertions)\nDuration: 1s"],
+        ['type' => 'tool_call', 'kind' => 'execute', 'title' => 'php artisan test --filter=X', 'statusKey' => 'completed', 'outputText' => 'Tests:    4 passed (9 assertions)'],
+    ]);
+
+    expect($evidence->summary())->toBe('4 passed')
+        ->and($evidence->status())->toBe('passed');
+});
+
+it('has no summary when the output has no Pest summary line', function () {
+    $evidence = RunTestEvidence::fromTimeline([
+        ['type' => 'tool_call', 'kind' => 'execute', 'title' => 'composer test', 'statusKey' => 'failed', 'outputText' => 'Segmentation fault'],
+    ]);
+
+    expect($evidence->summary())->toBeNull()
+        ->and($evidence->status())->toBe('failed');
+});
