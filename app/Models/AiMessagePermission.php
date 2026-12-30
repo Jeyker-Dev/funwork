@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'title',
     'kind',
     'folder',
+    'blocked_path',
     'options',
     'status',
     'chosen_option_id',

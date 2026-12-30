@@ -150,6 +150,13 @@
                 <span>{{ __('Unknown folder') }}</span>
             @endif
         </div>
+
+        @if (filled($permission->blocked_path))
+            <div class="flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-400 min-w-0" data-test="ask-permission-blocked-path-{{ $permission->id }}">
+                <flux:icon.exclamation-triangle variant="micro" class="size-3.5 shrink-0" aria-hidden="true" />
+                <span class="min-w-0">{{ __('Touches a blocked path: :path', ['path' => $permission->blocked_path]) }}</span>
+            </div>
+        @endif
     </div>
 
     <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">

@@ -9,6 +9,7 @@ use App\Exceptions\Companion\AskMessageAlreadyFinishedException;
 use App\Exceptions\Companion\DuplicateAgentPermissionRequestException;
 use App\Models\AiMessagePermission;
 use App\Models\CompanionDevice;
+use App\Support\BlockedPathMatcher;
 use Illuminate\Support\Facades\DB;
 
 class ReportAskPermissionAction
@@ -43,6 +44,10 @@ class ReportAskPermissionAction
                 'title' => $input->title,
                 'kind' => $input->kind,
                 'folder' => $input->folder,
+                'blocked_path' => BlockedPathMatcher::firstMatch(
+                    $input->title,
+                    $message->conversation->project->effectiveBlockedPaths(),
+                ),
                 'options' => $input->options,
                 'status' => AgentPermissionStatus::Pending,
                 'expires_at' => $now->copy()->addSeconds(AiMessagePermission::DECISION_TIMEOUT_SECONDS),

@@ -24,12 +24,33 @@ use LogicException;
     'archived_at',
     'status',
     'due_at',
+    'blocked_paths',
 ])]
 class Project extends Model
 {
     use HasFactory;
 
     private const int FULL_PERCENT = 100;
+
+    /**
+     * @return list<string>
+     */
+    public function effectiveBlockedPaths(): array
+    {
+        $paths = $this->blocked_paths ?? config('ask.default_blocked_paths');
+
+        return array_values(array_filter($paths, static fn (mixed $path): bool => is_string($path) && $path !== ''));
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'blocked_paths' => 'array',
+        ];
+    }
 
     /**
      * @var list<string>
