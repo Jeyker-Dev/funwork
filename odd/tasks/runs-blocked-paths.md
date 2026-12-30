@@ -8,7 +8,7 @@ Branch: `feat/runs-blocked-paths` in funwork and keystone-companion (created fro
 - **S3 — Decision ADR-036 (2026-12-29):** the server evaluates the project's blocked paths when the companion requests Ask permission. A command that touches a blocked path is not allowed without explicit approval in the approval card.
 - **S4 — Matching (user confirmed "si", 2026-12-29):** the match is a simple substring check on the command text. No shell parsing. A match only adds a warning and requires explicit approval; it never refuses a command by itself.
 - **S5 — Command field (user confirmed "si agrega command", 2026-12-29):** the companion sends the command text as an optional `command` field with each Ask permission request. Companions that do not send it fall back to `title`. Risk item 3 (contract).
-- **S6 — Storage and defaults (ASSUMPTION, to confirm):** blocked paths are stored per project in a nullable JSON column. When null, the project uses the default list from `config/ask.php`, which is `.env`, `database/migrations/`, `.github/`, `Dockerfile`, `compose`, `scripts/deploy`. A project can override the list.
+- **S6 — Storage and defaults (confirmed by the user, 2026-12-30):** blocked paths are stored per project in a nullable JSON column. When null, the project uses the default list from `config/ask.php`, which is `.env`, `database/migrations/`, `.github/`, `Dockerfile`, `compose`, `scripts/deploy`. A project can override the list.
 - **S7 — Out of scope now:** the command allowlist, blocked paths for agent runs (ReportAgentRunPermission), and the settings UI. The settings UI is a later task; v1 is editable only from the database or a later screen.
 
 ### Open (not decided)
@@ -49,4 +49,5 @@ Branch: `feat/runs-blocked-paths` in funwork and keystone-companion (created fro
 - **L5 — Finding (2026-12-29):** the permission request had no command text. The companion sends `title` = tool title, or the command only when the tool title is empty (`ActiveAgentAsk::handlePermissionRequest`). That is why S5 exists.
 - **L6 — Correction:** the companion commit first said `Risk: none`. The payload changes, so it is item 3. Amended before any push.
 - **L7 — Not verified:** the migration was run only in tests, not in the development database or production. Older companions are assumed to ignore the unknown `command` field (Laravel ignores unknown input); not tested end to end against a real companion.
+- **L8 — User decision (2026-12-30, verbatim):** "Sí, confirmo" (answer to: confirm the default blocked path list in S6). S6 is no longer an assumption.
 - **Next step:** none in code. Push, PR and merge stay with the user.
