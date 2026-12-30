@@ -669,6 +669,8 @@ class extends Component
                     </details>
                 @endif
 
+                @include('components.projects.ask.tools-used', ['message' => \App\Support\RunToolsUsage::fromTimeline($timeline)])
+
                 @foreach ($timeline as $entry)
                     @if ($entry['type'] === 'message')
                         <article

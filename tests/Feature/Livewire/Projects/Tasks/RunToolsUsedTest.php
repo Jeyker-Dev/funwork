@@ -1,0 +1,54 @@
+<?php
+
+use App\Models\AgentRun;
+use App\Models\AgentRunEvent;
+use App\Models\CompanionDevice;
+use App\Models\Project;
+use App\Models\Task;
+use App\Models\User;
+use Livewire\Livewire;
+
+it('shows the tools a run used, including MCP calls, skills and commands', function (): void {
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+    $device = CompanionDevice::factory()->for($owner)->create();
+    $run = AgentRun::factory()->for($owner)->for($device)->for($project)->for($task)->running()->create();
+
+    AgentRunEvent::factory()->for($run)->create([
+        'sequence' => 1,
+        'type' => 'tool_call',
+        'payload' => ['toolCallId' => 'read-1', 'kind' => 'read', 'title' => 'Read skill', 'status' => 'completed', 'locations' => [['path' => '.agents/skills/pest-testing/SKILL.md']]],
+    ]);
+    AgentRunEvent::factory()->for($run)->create([
+        'sequence' => 2,
+        'type' => 'tool_call',
+        'payload' => ['toolCallId' => 'mcp-1', 'kind' => 'mcp', 'title' => 'get_task', 'status' => 'completed'],
+    ]);
+    AgentRunEvent::factory()->for($run)->create([
+        'sequence' => 3,
+        'type' => 'tool_call',
+        'payload' => ['toolCallId' => 'cmd-1', 'kind' => 'execute', 'title' => 'php artisan test', 'status' => 'completed'],
+    ]);
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $run])
+        ->assertOk()
+        ->assertSeeHtml('data-test="ask-tools-used"')
+        ->assertSee('pest-testing')
+        ->assertSee('get_task')
+        ->assertSee('php artisan test');
+});
+
+it('does not show a tools section for a run with no tool calls', function (): void {
+    $owner = User::factory()->create();
+    $project = Project::factory()->for($owner, 'owner')->create();
+    $task = Task::factory()->for($project)->create();
+    $device = CompanionDevice::factory()->for($owner)->create();
+    $run = AgentRun::factory()->for($owner)->for($device)->for($project)->for($task)->running()->create();
+
+    Livewire::actingAs($owner)
+        ->test('pages::projects.tasks.runs.show', ['project' => $project, 'task' => $task, 'run' => $run])
+        ->assertOk()
+        ->assertDontSeeHtml('data-test="ask-tools-used"');
+});
