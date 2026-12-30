@@ -55,3 +55,12 @@ it('adds a denied MCP permission as an MCP call with outcome denied', function (
 
     expect($usage->groupedToolsUsed()['mcp_calls'])->toBe([['server' => 'MCP', 'tool' => 'delete_task', 'outcome' => 'denied']]);
 });
+
+it('shows a denied call once when its tool_call already reports it as failed', function () {
+    $usage = RunToolsUsage::fromTimeline(
+        [['type' => 'tool_call', 'kind' => 'execute', 'title' => 'ls', 'statusKey' => 'failed', 'filePath' => null]],
+        [['title' => 'ls', 'kind' => 'execute']],
+    );
+
+    expect($usage->groupedToolsUsed()['commands'])->toBe([['text' => 'ls', 'outcome' => 'failed']]);
+});

@@ -49,6 +49,10 @@ readonly class RunToolsUsage
         }
 
         foreach ($deniedPermissions as $permission) {
+            if (self::isAlreadyReported($permission, $timeline)) {
+                continue;
+            }
+
             match ($permission['kind']) {
                 'mcp' => $mcpCalls[] = ['server' => 'MCP', 'tool' => $permission['title'], 'outcome' => 'denied'],
                 'execute' => $commands[] = ['text' => $permission['title'], 'outcome' => 'denied'],
@@ -89,6 +93,23 @@ readonly class RunToolsUsage
 
     public function hasNoToolAccess(): bool
     {
+        return false;
+    }
+
+    /**
+     * @param  array{title: string, kind: string}  $permission
+     * @param  list<array<string, mixed>>  $timeline
+     */
+    private static function isAlreadyReported(array $permission, array $timeline): bool
+    {
+        foreach ($timeline as $entry) {
+            if (($entry['type'] ?? null) === 'tool_call'
+                && ($entry['title'] ?? null) === $permission['title']
+                && ($entry['kind'] ?? null) === $permission['kind']) {
+                return true;
+            }
+        }
+
         return false;
     }
 
