@@ -679,6 +679,25 @@ class extends Component
 
                 @include('components.projects.ask.tools-used', ['message' => $runToolsUsage])
 
+                @php
+                    $runTestEvidence = \App\Support\RunTestEvidence::fromTimeline(array_merge($timeline, $viewData['resolvedCommands']));
+                @endphp
+                <div class="flex items-center gap-2 text-xs text-ink-muted" data-test="run-test-evidence">
+                    <span class="font-semibold uppercase tracking-wider">{{ __('Tests') }}</span>
+                    @if ($runTestEvidence->status() === 'passed')
+                        <span class="text-success">{{ __('Passed') }}</span>
+                        <code class="break-all">{{ $runTestEvidence->command() }}</code>
+                    @elseif ($runTestEvidence->status() === 'failed')
+                        <span class="text-danger">{{ __('Failed') }}</span>
+                        <code class="break-all">{{ $runTestEvidence->command() }}</code>
+                    @elseif ($runTestEvidence->status() === 'pending')
+                        <span>{{ __('Running') }}</span>
+                        <code class="break-all">{{ $runTestEvidence->command() }}</code>
+                    @else
+                        <span>{{ __('No test evidence') }}</span>
+                    @endif
+                </div>
+
                 @foreach ($timeline as $entry)
                     @if ($entry['type'] === 'message')
                         <article
