@@ -22,6 +22,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Livewire\Component;
 
 new class extends Component
@@ -73,6 +74,23 @@ new class extends Component
             : null;
 
         $this->dispatch('task-updated', announcement: $announcement);
+    }
+
+    /**
+     * @param  array{taskId?: int, projectId?: int, status?: string}  $event
+     */
+    #[On('echo-private:project.{project.id},.task.status.changed')]
+    public function handleTaskStatusChanged(array $event = []): void
+    {
+        $status = TaskStatus::tryFrom((string) ($event['status'] ?? ''));
+
+        if ((int) ($event['taskId'] ?? 0) !== $this->taskId || $status === null) {
+            $this->skipRender();
+
+            return;
+        }
+
+        $this->form->status = $status->value;
     }
 
     public function toggleChecklistItem(int $index): void
