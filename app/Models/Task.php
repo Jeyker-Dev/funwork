@@ -6,9 +6,11 @@ use App\Enums\AgentRunStatus;
 use App\Enums\PlanRiskCategory;
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
+use App\Observers\TaskObserver;
 use App\Support\Markdown;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -34,6 +36,7 @@ use Illuminate\Support\Str;
     'plan_risk_category',
     'plan_risk_acknowledged_at',
 ])]
+#[ObservedBy(TaskObserver::class)]
 class Task extends Model
 {
     use HasFactory;
