@@ -148,6 +148,22 @@ new class extends Component {
         }
     }
 
+    /**
+     * @param  array{taskId?: int, projectId?: int, status?: string}  $event
+     */
+    #[On('echo-private:project.{projectId},.task.status.changed')]
+    public function handleTaskStatusChanged(array $event = []): void
+    {
+        $taskId = (int) ($event['taskId'] ?? 0);
+
+        $isKnownTask = $taskId > 0
+            && Task::query()->where('project_id', $this->projectId)->whereKey($taskId)->exists();
+
+        if (! $isKnownTask) {
+            $this->skipRender();
+        }
+    }
+
     #[On('task-deleted')]
     public function handleTaskDeleted(?string $announcement = null): void
     {
